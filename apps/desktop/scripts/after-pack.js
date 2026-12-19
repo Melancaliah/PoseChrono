@@ -2,16 +2,25 @@
 const fs = require("fs");
 const path = require("path");
 
+/** Version Windows à 4 nombres ("1.2.0" -> "1.2.0.0"). */
+function toWindowsFileVersion(version) {
+  const parts = String(version || "")
+    .split(/[.+-]/)
+    .map((n) => Number.parseInt(n, 10))
+    .filter((n) => Number.isInteger(n) && n >= 0)
+    .slice(0, 4);
+  while (parts.length < 4) parts.push(0);
+  return parts.join(".");
+}
+
 module.exports = async function afterPack(context) {
   if (process.platform !== "win32") return;
 
-  const projectDir = context && context.packager && context.packager.projectDir;
+  const packager = context && context.packager;
+  const appInfo = packager && packager.appInfo;
+  const projectDir = packager && packager.projectDir;
   const appOutDir = context && context.appOutDir;
-  const productFilename =
-    context &&
-    context.packager &&
-    context.packager.appInfo &&
-    context.packager.appInfo.productFilename;
+  const productFilename = appInfo && appInfo.productFilename;
 
   if (!projectDir || !appOutDir || !productFilename) return;
 
@@ -27,10 +36,33 @@ module.exports = async function afterPack(context) {
     return;
   }
 
+  // signAndEditExecutable=false (build non signé) : electron-builder ne
+  // renseigne pas les informations de l'exécutable, qui gardait celles
+  // d'Electron ("Electron", "GitHub, Inc.", version d'Electron) dans les
+  // propriétés du fichier et le Gestionnaire des tâches. On les écrit ici.
+  const productName = String((appInfo && appInfo.productName) || productFilename);
+  const version = String((appInfo && appInfo.version) || "0.0.0");
+  const companyName = String((appInfo && appInfo.companyName) || productName);
+  const copyright = String(
+    (appInfo && appInfo.copyright) || `Copyright (c) ${companyName}`,
+  );
+  const fileVersion = toWindowsFileVersion(version);
+
   const rcedit = require("rcedit");
   await rcedit(exePath, {
     icon: iconPath,
+    "file-version": fileVersion,
+    "product-version": fileVersion,
+    "version-string": {
+      ProductName: productName,
+      FileDescription: productName,
+      CompanyName: companyName,
+      LegalCopyright: copyright,
+      InternalName: productFilename,
+      OriginalFilename: `${productFilename}.exe`,
+    },
   });
-  console.log(`[afterPack] Updated executable icon: ${exePath}`);
+  console.log(
+    `[afterPack] Updated executable icon and version info (${productName} ${fileVersion}): ${exePath}`,
+  );
 };
-
