@@ -18,12 +18,38 @@ const REQUIRED_ROOT_ENTRIES = new Set([
   "assets",
 ]);
 
-const OPTIONAL_ROOT_ENTRIES = new Set(["LICENSE", "README.md", "GabContainer"]);
+const OPTIONAL_ROOT_ENTRIES = new Set([
+  "LICENSE",
+  "README.md",
+  "GabContainer",
+  // Mode "Réseau local" : relais embarqué + sa seule dépendance (ws).
+  "scripts",
+  "node_modules",
+]);
+
+// Seuls fichiers autorisés sous scripts/ et node_modules/ (voir release-eagle).
+const ALLOWED_SCRIPTS_FILES = new Set(["scripts/sync-relay-server.js"]);
+const ALLOWED_NODE_MODULES_PREFIX = "node_modules/ws/";
+
+function checkEmbeddedRelayPath(relUnix, isDir) {
+  if (relUnix === "scripts" || relUnix === "node_modules") return null;
+  if (relUnix.startsWith("scripts/")) {
+    return ALLOWED_SCRIPTS_FILES.has(relUnix)
+      ? null
+      : `Unexpected file under scripts/: ${relUnix}`;
+  }
+  if (relUnix.startsWith("node_modules/")) {
+    if (relUnix === "node_modules/ws" && isDir) return null;
+    return relUnix.startsWith(ALLOWED_NODE_MODULES_PREFIX)
+      ? null
+      : `Only node_modules/ws may be packaged: ${relUnix}`;
+  }
+  return null;
+}
 
 const FORBIDDEN_PATH_SEGMENTS = new Set([
   ".git",
   ".claude",
-  "node_modules",
   "apps",
   "tasks",
   "dist",
@@ -128,6 +154,16 @@ async function main() {
 
   const tree = await listTree(distDir);
   for (const entry of tree) {
+    const embeddedError = checkEmbeddedRelayPath(entry.relUnix, entry.isDir);
+    if (embeddedError) errors.push(embeddedError);
+    // node_modules n'est permis qu'à la racine (node_modules/ws) : un
+    // node_modules imbriqué ailleurs reste interdit.
+    if (
+      entry.relUnix.includes("/node_modules/") ||
+      entry.relUnix.endsWith("/node_modules")
+    ) {
+      errors.push(`Nested node_modules found: ${entry.relUnix}`);
+    }
     const segments = entry.relUnix.split("/");
     for (const segment of segments) {
       if (FORBIDDEN_PATH_SEGMENTS.has(segment)) {
@@ -158,6 +194,16 @@ async function main() {
 
   const fileCount = tree.filter((entry) => !entry.isDir).length;
   const dirCount = tree.filter((entry) => entry.isDir).length;
+
+  // Relais embarqué : il ne fonctionne qu'avec sa dépendance ws.
+  const hasRelay = await exists(path.join(distDir, "scripts", "sync-relay-server.js"));
+  const hasWs = await exists(path.join(distDir, "node_modules", "ws", "package.json"));
+  if (hasRelay && !hasWs) {
+    errors.push("scripts/sync-relay-server.js is packaged without node_modules/ws");
+  }
+  if (hasWs && !hasRelay) {
+    warnings.push("node_modules/ws is packaged without scripts/sync-relay-server.js");
+  }
 
   const legacySharedDir = path.join(distDir, "js", "shared");
   if (await exists(legacySharedDir)) {

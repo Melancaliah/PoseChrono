@@ -752,7 +752,9 @@ async function main() {
     );
 
     // -----------------------------------------------------------------------
-    // Test 9: TLS enforcement — ws:// blocked when requireTls is true
+    // Test 9: TLS enforcement — ws:// vers une adresse PUBLIQUE bloqué quand
+    // requireTls est actif. Les adresses locales/privées (mode réseau local)
+    // sont volontairement exemptées par le transport.
     // -----------------------------------------------------------------------
     // We test this at the client transport level (createSyncTransportWebSocket)
     const transportModulePath = path.resolve(
@@ -786,7 +788,7 @@ async function main() {
       let tlsError = null;
       try {
         createTransport({
-          url: `ws://${RELAY_HOST}:${port2}`,
+          url: "ws://example.com:9999",
           requireTls: true,
           WebSocketCtor: WebSocket,
         });
@@ -797,7 +799,32 @@ async function main() {
         tlsError && String(tlsError.message) === "websocket-tls-required",
         `expected websocket-tls-required error, got ${tlsError && tlsError.message}`,
       );
-      pass("9. TLS enforcement blocks ws:// when requireTls=true");
+      pass("9. TLS enforcement blocks public ws:// when requireTls=true");
+
+      // Adresses locales et privées : ws:// autorisé même avec requireTls.
+      for (const localUrl of [
+        `ws://${RELAY_HOST}:${port2}`,
+        "ws://localhost:9999",
+        "ws://192.168.1.10:8787",
+        "ws://10.0.0.5:8787",
+      ]) {
+        let localError = null;
+        try {
+          const t = createTransport({
+            url: localUrl,
+            requireTls: true,
+            WebSocketCtor: WebSocket,
+          });
+          if (t && typeof t.disconnect === "function") t.disconnect();
+        } catch (error) {
+          localError = error;
+        }
+        expect(
+          !localError || String(localError.message) !== "websocket-tls-required",
+          `local/private ${localUrl} should not require TLS, got ${localError && localError.message}`,
+        );
+      }
+      pass("9a. TLS enforcement allows local/private ws:// (local network mode)");
 
       // Verify wss:// would be accepted (constructor doesn't throw for wss)
       // We can't actually connect to wss since we don't have a TLS relay,
