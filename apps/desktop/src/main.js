@@ -1427,11 +1427,17 @@ function fetchJson(url) {
 // Mise à jour détectée par le main process (seule source de vérité pour
 // update:install) : { version, url, sha256, size }.
 let pendingUpdate = null;
+let lastNotifiedUpdateVersion = "";
+// Nouvelle vérification régulière : une app laissée ouverte (ou lancée juste
+// avant une publication, quand l'API GitHub sert encore l'ancienne réponse en
+// cache) finit par voir la nouvelle version.
+const UPDATE_RECHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
 let updateInstallInProgress = false;
 const UPDATE_DOWNLOAD_MAX_REDIRECTS = 5;
 
 async function checkForUpdates() {
   if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (updateInstallInProgress) return;
 
   const localVersion = app.getVersion();
   const release = await fetchJson(UPDATE_CHECK_URL);
@@ -1463,6 +1469,10 @@ async function checkForUpdates() {
   }
 
   if (!notifyUrl) return;
+  // Une même version n'est proposée qu'une fois par lancement (la
+  // vérification périodique ne doit pas répéter la notification).
+  if (remoteVersion === lastNotifiedUpdateVersion) return;
+  lastNotifiedUpdateVersion = remoteVersion;
   mainWindow.webContents.send("posechrono:update:available", {
     version: remoteVersion,
     url: notifyUrl,
@@ -1652,6 +1662,7 @@ app.whenReady().then(async () => {
 
   // Check for updates after a short delay to not slow down startup
   setTimeout(() => checkForUpdates().catch(() => {}), 5000);
+  setInterval(() => checkForUpdates().catch(() => {}), UPDATE_RECHECK_INTERVAL_MS);
 
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) {

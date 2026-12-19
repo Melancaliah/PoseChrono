@@ -9632,6 +9632,89 @@ function getSyncEagleItemDedupKeys(rawName, rawExt, rawSize) {
   return Array.from(names, (n) => `${n}|${ext}|${size}`);
 }
 
+/**
+ * Texte traduit avec accord du pluriel : choisit la clé "<base>_<forme>"
+ * selon les règles de la langue (Intl.PluralRules : "one", "other"...), puis
+ * se rabat sur "<base>_other", puis sur les textes de secours fournis.
+ */
+function getI18nPluralText(keyBase, count, fallbacks = {}, vars = {}) {
+  const n = Math.max(0, Number(count) || 0);
+  let category = "other";
+  try {
+    const lang = String(getCurrentI18nLanguage() || "en").replace(/_/g, "-");
+    category = new Intl.PluralRules(lang).select(n);
+  } catch (_) {}
+  const allVars = { ...(vars || {}), count: n };
+  const MISSING = "\u0000missing-i18n";
+  const suffixes = category === "other" ? ["other"] : [category, "other"];
+  for (const suffix of suffixes) {
+    const text = getI18nText(`${keyBase}_${suffix}`, MISSING, allVars);
+    if (text && text !== MISSING) return text;
+  }
+  const fallback =
+    (n === 1 ? fallbacks.one : fallbacks.other) || fallbacks.other || "";
+  return String(fallback).replace(/\{\{\s*(\w+)\s*\}\}/g, (_, k) =>
+    allVars[k] == null ? "" : String(allVars[k]),
+  );
+}
+
+/**
+ * Message de fin d'enregistrement des images de synchro, avec les bons
+ * pluriels : "12 images enregistrées dans X, 1 déjà présente, 2 en échec".
+ */
+function buildSyncSaveSummaryMessage({ saved = 0, existing = 0, failed = 0, path = "", target = "folder" } = {}) {
+  const inLibrary = target === "library";
+  if (saved <= 0 && failed <= 0 && existing > 0) {
+    return inLibrary
+      ? getI18nPluralText("sync.saveSummaryAllExistingLibrary", existing, {
+          one: "The image is already in the library",
+          other: "All images ({{count}}) are already in the library",
+        })
+      : getI18nPluralText(
+          "sync.saveSummaryAllExistingFolder",
+          existing,
+          {
+            one: "The image is already in {{path}}",
+            other: "All images ({{count}}) are already in {{path}}",
+          },
+          { path },
+        );
+  }
+  const parts = [
+    inLibrary
+      ? getI18nPluralText("sync.saveSummaryLibrary", saved, {
+          one: "{{count}} image saved to the library",
+          other: "{{count}} images saved to the library",
+        })
+      : getI18nPluralText(
+          "sync.saveSummaryFolder",
+          saved,
+          {
+            one: "{{count}} image saved to {{path}}",
+            other: "{{count}} images saved to {{path}}",
+          },
+          { path },
+        ),
+  ];
+  if (existing > 0) {
+    parts.push(
+      getI18nPluralText("sync.saveSummaryExisting", existing, {
+        one: "{{count}} already there",
+        other: "{{count}} already there",
+      }),
+    );
+  }
+  if (failed > 0) {
+    parts.push(
+      getI18nPluralText("sync.saveSummaryFailed", failed, {
+        one: "{{count}} failed",
+        other: "{{count}} failed",
+      }),
+    );
+  }
+  return parts.join(getI18nText("sync.saveSummarySeparator", ", "));
+}
+
 function normalizeSyncSessionMediaExt(extValue) {
   const ext = String(extValue || "")
     .trim()
@@ -10408,7 +10491,88 @@ async function computeSyncSessionPackSha256Hex(rawText) {
   return "";
 }
 
-async function collectSyncSessionMediaUploadEntries(pack) {
+const SYNC_SESSION_MEDIA_SHRINKABLE_EXTENSIONS = new Set(["jpg", "jpeg", "png", "webp"]);
+const SYNC_SESSION_MEDIA_SHRINK_MAX_DIMENSIONS = [4096, 3072, 2560, 2048, 1600, 1280];
+const SYNC_SESSION_MEDIA_SHRINK_QUALITIES = [0.9, 0.82, 0.74];
+
+/**
+ * Réduit une image trop lourde pour la synchro : redimensionnement + WebP
+ * (garde la transparence des PNG) jusqu'à passer sous maxBytes.
+ * Renvoie { bytes, ext: "webp", mime: "image/webp", width, height } ou null
+ * (décodage/encodage impossible, ou image trop lourde même réduite).
+ */
+async function shrinkSyncImageForUpload(bytes, sourceMime, maxBytes) {
+  if (
+    typeof createImageBitmap !== "function" ||
+    typeof document === "undefined" ||
+    !bytes ||
+    !bytes.length
+  ) {
+    return null;
+  }
+  let bitmap = null;
+  try {
+    bitmap = await createImageBitmap(
+      new Blob([bytes], { type: sourceMime || "application/octet-stream" }),
+    );
+  } catch (_) {
+    return null;
+  }
+  const canvas = document.createElement("canvas");
+  try {
+    const longest = Math.max(bitmap.width, bitmap.height);
+    if (!longest) return null;
+    let lastMaxDim = 0;
+    for (const maxDim of SYNC_SESSION_MEDIA_SHRINK_MAX_DIMENSIONS) {
+      const scale = Math.min(1, maxDim / longest);
+      const width = Math.max(1, Math.round(bitmap.width * scale));
+      const height = Math.max(1, Math.round(bitmap.height * scale));
+      // Image déjà plus petite que ce palier : inutile de refaire le même.
+      if (Math.max(width, height) === lastMaxDim) continue;
+      lastMaxDim = Math.max(width, height);
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return null;
+      ctx.clearRect(0, 0, width, height);
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(bitmap, 0, 0, width, height);
+      for (const quality of SYNC_SESSION_MEDIA_SHRINK_QUALITIES) {
+        const blob = await new Promise((resolve) => {
+          try {
+            canvas.toBlob(resolve, "image/webp", quality);
+          } catch (_) {
+            resolve(null);
+          }
+        });
+        // Encodeur WebP absent (le navigateur renverrait du PNG) : abandon.
+        if (!blob || blob.type !== "image/webp") return null;
+        if (blob.size <= maxBytes) {
+          return {
+            bytes: new Uint8Array(await blob.arrayBuffer()),
+            ext: "webp",
+            mime: "image/webp",
+            width,
+            height,
+          };
+        }
+      }
+    }
+    return null;
+  } catch (_) {
+    return null;
+  } finally {
+    canvas.width = 0;
+    canvas.height = 0;
+    try {
+      bitmap.close();
+    } catch (_) {}
+  }
+}
+
+async function collectSyncSessionMediaUploadEntries(pack, options = {}) {
+  const onPrepareProgress =
+    options && typeof options.onProgress === "function" ? options.onProgress : null;
   // Mélange aléatoire (Fisher-Yates) avant sélection : quand il y a plus d'images que la
   // limite (SYNC_SESSION_MEDIA_MAX_FILES = 300), les 300 uploadées sont choisies aléatoirement
   // parmi toutes les refs disponibles, plutôt que systématiquement les N premières.
@@ -10447,6 +10611,17 @@ async function collectSyncSessionMediaUploadEntries(pack) {
   let skippedTotalBudget = 0;
   let skippedFetch = 0;
   let skippedCountLimit = 0;
+  let resizedCount = 0;
+  const targetCount = Math.min(refs.length, SYNC_SESSION_MEDIA_MAX_FILES);
+  const reportPrepareProgress = () => {
+    if (!onPrepareProgress) return;
+    onPrepareProgress({
+      done: entries.length,
+      total: targetCount,
+      skipped:
+        skippedMissing + skippedUnsupported + skippedTooLarge + skippedFetch,
+    });
+  };
 
   const imageByIdentity = new Map();
   state.images.forEach((item) => {
@@ -10460,6 +10635,7 @@ async function collectSyncSessionMediaUploadEntries(pack) {
       skippedCountLimit += 1;
       continue;
     }
+    if (i > 0) reportPrepareProgress();
     const ref = refs[i];
     const identity = String(ref?.identity || "").trim();
     if (!identity) continue;
@@ -10469,8 +10645,8 @@ async function collectSyncSessionMediaUploadEntries(pack) {
       continue;
     }
 
-    const ext = normalizeSyncSessionMediaExt(ref?.ext || item.ext || "");
-    if (!ext) {
+    const sourceExt = normalizeSyncSessionMediaExt(ref?.ext || item.ext || "");
+    if (!sourceExt) {
       skippedUnsupported += 1;
       continue;
     }
@@ -10500,16 +10676,33 @@ async function collectSyncSessionMediaUploadEntries(pack) {
       skippedFetch += 1;
       continue;
     }
-    const bytes = new Uint8Array(arrayBuffer || 0);
+    let bytes = new Uint8Array(arrayBuffer || 0);
     if (!bytes.length) {
       skippedFetch += 1;
       continue;
     }
 
+    let ext = sourceExt;
+    let shrunkMime = "";
     if (bytes.length > SYNC_SESSION_MEDIA_MAX_FILE_BYTES) {
-      skippedTooLarge += 1;
-      skippedFileTooLarge += 1;
-      continue;
+      // Image trop lourde : on la réduit (WebP) plutôt que de l'écarter.
+      // Les vidéos trop lourdes restent écartées (pas de réencodage possible).
+      const shrunk = SYNC_SESSION_MEDIA_SHRINKABLE_EXTENSIONS.has(sourceExt)
+        ? await shrinkSyncImageForUpload(
+            bytes,
+            normalizeSyncSessionMediaMime(sourceExt, "") || "",
+            SYNC_SESSION_MEDIA_MAX_FILE_BYTES,
+          )
+        : null;
+      if (!shrunk) {
+        skippedTooLarge += 1;
+        skippedFileTooLarge += 1;
+        continue;
+      }
+      bytes = shrunk.bytes;
+      ext = shrunk.ext;
+      shrunkMime = shrunk.mime;
+      resizedCount += 1;
     }
     if (totalBytes + bytes.length > SYNC_SESSION_MEDIA_MAX_TOTAL_BYTES) {
       skippedTooLarge += 1;
@@ -10520,10 +10713,12 @@ async function collectSyncSessionMediaUploadEntries(pack) {
     const mimeFromResponse = response.headers
       ? response.headers.get("content-type")
       : "";
-    const mime = normalizeSyncSessionMediaMime(
-      ext,
-      mimeFromResponse || item.mime || item.type || "",
-    );
+    const mime = shrunkMime
+      ? normalizeSyncSessionMediaMime(ext, shrunkMime)
+      : normalizeSyncSessionMediaMime(
+          ext,
+          mimeFromResponse || item.mime || item.type || "",
+        );
     if (!mime) {
       skippedUnsupported += 1;
       continue;
@@ -10536,13 +10731,18 @@ async function collectSyncSessionMediaUploadEntries(pack) {
       continue;
     }
 
-    const name = String(
+    let name = String(
       ref?.name ||
         item.name ||
         item.filename ||
         item.fileName ||
         `${identity}.${ext}`,
     ).trim();
+    // Image convertie : retirer l'ancienne extension du nom ("photo.jpg"
+    // deviendrait sinon "photo.jpg.webp" une fois enregistrée).
+    if (ext !== sourceExt && name.toLowerCase().endsWith(`.${sourceExt}`)) {
+      name = name.slice(0, name.length - sourceExt.length - 1);
+    }
     entries.push({
       identity,
       name: name || `${identity}.${ext}`,
@@ -10565,6 +10765,7 @@ async function collectSyncSessionMediaUploadEntries(pack) {
     skippedTotalBudget,
     skippedFetch,
     skippedCountLimit,
+    resizedCount,
   };
 }
 
@@ -10610,7 +10811,20 @@ async function publishSyncSessionMediaPack(service, pack, options = {}) {
       selected: 0,
     });
   }
-  const prepared = await collectSyncSessionMediaUploadEntries(pack);
+  const prepared = await collectSyncSessionMediaUploadEntries(pack, {
+    onProgress: ({ done = 0, total = 0, skipped = 0 } = {}) => {
+      if (!onProgress) return;
+      onProgress({
+        stage: "prepare",
+        done,
+        total,
+        uploaded: 0,
+        failed: 0,
+        skipped,
+        selected: done,
+      });
+    },
+  });
   const initialSkipped =
     Math.max(0, Number(prepared.skippedMissing || 0) || 0) +
     Math.max(0, Number(prepared.skippedUnsupported || 0) || 0) +
@@ -10770,6 +10984,7 @@ async function publishSyncSessionMediaPack(service, pack, options = {}) {
     skippedTotalBudget: prepared.skippedTotalBudget,
     skippedFetch: prepared.skippedFetch,
     skippedCountLimit: prepared.skippedCountLimit,
+    resizedCount: Math.max(0, Number(prepared.resizedCount || 0) || 0),
     relayUnsupported: false,
   };
 }
@@ -13853,8 +14068,7 @@ function setupSyncSessionModalBindings() {
             const progressTotal = hasProgressTotal
               ? total
               : Math.max(1, selected);
-            const progressDone =
-              stage === "upload" ? Math.min(progressTotal, done) : 0;
+            const progressDone = Math.min(progressTotal, done);
 
             const statusLabel =
               stage === "prepare"
@@ -14010,6 +14224,13 @@ function setupSyncSessionModalBindings() {
         }
         if (failedOther > 0) {
           detailParts.push(`${failedOther} failed (other)`);
+        }
+        const resizedCount = Math.max(
+          0,
+          Number(mediaUploadSummary.resizedCount || 0) || 0,
+        );
+        if (resizedCount > 0) {
+          detailParts.push(`${resizedCount} resized to fit`);
         }
         if (skippedFileTooLarge > 0) {
           detailParts.push(
@@ -14324,50 +14545,20 @@ function setupSyncSessionModalBindings() {
     const input = { entries: Array.isArray(entries) ? entries : [] };
     if (isDesktopStandaloneRuntime()) {
       const saveResult = await saveSyncDownloadedMediaToFolder(input, onProgress, saveOptions);
+      const saved = Math.max(0, Number(saveResult.saved || 0) || 0);
       const existing = Math.max(0, Number(saveResult.alreadyPresent || 0) || 0);
-      if (saveResult.failed > 0) {
+      const failed = Math.max(0, Number(saveResult.failed || 0) || 0);
+      if (saved + existing + failed > 0) {
         showSyncSessionToast({
-          type: "warning",
-          message: getI18nText(
-            "sync.savedToFolderPartialToast",
-            "{{count}} images saved to {{path}}, {{failed}} failed",
-            {
-              count: saveResult.saved + existing,
-              failed: saveResult.failed,
-              path: saveResult.path || "",
-            },
-          ),
-          duration: 3600,
-        });
-      } else if (existing > 0 && saveResult.saved > 0) {
-        showSyncSessionToast({
-          type: "success",
-          message: getI18nText(
-            "sync.savedToFolderWithExistingToast",
-            "{{count}} images saved to {{path}}, {{existing}} already there",
-            { count: saveResult.saved, existing, path: saveResult.path || "" },
-          ),
-          duration: 3200,
-        });
-      } else if (existing > 0) {
-        showSyncSessionToast({
-          type: "success",
-          message: getI18nText(
-            "sync.allAlreadyInFolderToast",
-            "All images ({{existing}}) are already in {{path}}",
-            { existing, path: saveResult.path || "" },
-          ),
-          duration: 3200,
-        });
-      } else if (saveResult.saved > 0) {
-        showSyncSessionToast({
-          type: "success",
-          message: getI18nText(
-            "sync.savedToFolderToast",
-            "{{count}} images saved to {{path}}",
-            { count: saveResult.saved, path: saveResult.path || "" },
-          ),
-          duration: 2800,
+          type: failed > 0 ? "warning" : "success",
+          message: buildSyncSaveSummaryMessage({
+            saved,
+            existing,
+            failed,
+            path: saveResult.path || "",
+            target: "folder",
+          }),
+          duration: failed > 0 ? 3600 : existing > 0 ? 3200 : 2800,
         });
       }
       return saveResult;
@@ -14378,36 +14569,17 @@ function setupSyncSessionModalBindings() {
       onProgress,
       saveOptions,
     );
+    const savedInLibrary = Math.max(0, Number(saveResult.saved || 0) || 0);
     const existingInLibrary = Math.max(0, Number(saveResult.alreadyPresent || 0) || 0);
-    if (saveResult.saved > 0 && existingInLibrary > 0) {
+    if (savedInLibrary + existingInLibrary > 0) {
       showSyncSessionToast({
         type: "success",
-        message: getI18nText(
-          "sync.savedToLibraryWithExistingToast",
-          "{{count}} images saved to library, {{existing}} already there",
-          { count: saveResult.saved, existing: existingInLibrary },
-        ),
-        duration: 3200,
-      });
-    } else if (saveResult.saved > 0) {
-      showSyncSessionToast({
-        type: "success",
-        message: getI18nText(
-          "sync.savedToLibraryToast",
-          "{{count}} images saved to library",
-          { count: saveResult.saved },
-        ),
-        duration: 2800,
-      });
-    } else if (existingInLibrary > 0) {
-      showSyncSessionToast({
-        type: "success",
-        message: getI18nText(
-          "sync.allAlreadyInLibraryToast",
-          "All images ({{existing}}) are already in the library",
-          { existing: existingInLibrary },
-        ),
-        duration: 3200,
+        message: buildSyncSaveSummaryMessage({
+          saved: savedInLibrary,
+          existing: existingInLibrary,
+          target: "library",
+        }),
+        duration: existingInLibrary > 0 ? 3200 : 2800,
       });
     }
     return saveResult;
