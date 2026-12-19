@@ -136,6 +136,23 @@ let scanCache = {
 // (openDirectory) pendant cette exécution : destinations autorisées pour
 // file:saveBuffer, sans toucher aux dossiers de médias configurés.
 const userPickedSaveDirectories = new Set();
+// Dernier dossier choisi dans une boîte de dialogue : Electron 43+ ouvre sinon
+// toujours sur Téléchargements (l'OS ne retient plus le dernier dossier).
+let lastDialogDirectory = "";
+
+function rememberDialogSelection(filePaths, isDirectory) {
+  const first = Array.isArray(filePaths) ? filePaths[0] : "";
+  if (typeof first !== "string" || !first.trim()) return;
+  lastDialogDirectory = isDirectory ? first : path.dirname(first);
+}
+
+function withLastDialogDirectory(options) {
+  const opts = options && typeof options === "object" ? { ...options } : {};
+  if (!opts.defaultPath && lastDialogDirectory) {
+    opts.defaultPath = lastDialogDirectory;
+  }
+  return opts;
+}
 const SAVE_BUFFER_MAX_NAME_ATTEMPTS = 1000;
 
 /** Vrai si le fichier existe et a exactement ce contenu (taille puis octets). */
@@ -851,8 +868,16 @@ function registerIpcHandlers() {
 
   ipcMain.handle("posechrono:dialogs:showOpenDialog", async (event, options) => {
     const win = getBrowserWindowFromEvent(event);
-    const safe = sanitizeDialogOptions(options, ALLOWED_OPEN_DIALOG_KEYS);
+    const safe = withLastDialogDirectory(
+      sanitizeDialogOptions(options, ALLOWED_OPEN_DIALOG_KEYS),
+    );
     const result = await dialog.showOpenDialog(win, safe);
+    if (result && !result.canceled) {
+      rememberDialogSelection(
+        result.filePaths,
+        Array.isArray(safe.properties) && safe.properties.includes("openDirectory"),
+      );
+    }
 
     // Un dossier choisi ici par l'utilisateur (ex. "Enregistrer les images dans
     // un dossier") devient une destination d'écriture autorisée pour
@@ -892,13 +917,14 @@ function registerIpcHandlers() {
 
   ipcMain.handle("posechrono:folders:browseAndAdd", async (event) => {
     const win = getBrowserWindowFromEvent(event);
-    const result = await dialog.showOpenDialog(win, {
+    const result = await dialog.showOpenDialog(win, withLastDialogDirectory({
       title: "Add media folders",
       properties: ["openDirectory", "multiSelections"],
-    });
+    }));
     if (result.canceled || !result.filePaths || result.filePaths.length === 0) {
       return null;
     }
+    rememberDialogSelection(result.filePaths, true);
     const existing = await getConfiguredMediaFolders();
     const existingPaths = existing.map((f) => f.path);
     const merged = [...existingPaths, ...result.filePaths];
@@ -919,14 +945,15 @@ function registerIpcHandlers() {
 
   ipcMain.handle("posechrono:files:browseAndAdd", async (event) => {
     const win = getBrowserWindowFromEvent(event);
-    const result = await dialog.showOpenDialog(win, {
+    const result = await dialog.showOpenDialog(win, withLastDialogDirectory({
       title: "Add media files",
       properties: ["openFile", "multiSelections"],
       filters: [{ name: "Media", extensions: [...MEDIA_EXTENSIONS] }],
-    });
+    }));
     if (result.canceled || !result.filePaths || result.filePaths.length === 0) {
       return null;
     }
+    rememberDialogSelection(result.filePaths, false);
     const existing = await getConfiguredMediaFiles();
     const merged = [...existing, ...result.filePaths];
     const files = await setConfiguredMediaFiles(merged);
@@ -1011,7 +1038,14 @@ function registerIpcHandlers() {
     const allowedRoots = await getAllowedFileRoots();
     const valid = filterAllowedPaths(paths, allowedRoots);
     if (!valid.length) return false;
-    clipboard.writeText(valid.join("\n"));
+    try {
+      // Electron 44+ : API presse-papiers asynchrone (Promise) ; await sans
+      // effet sur les versions synchrones.
+      await clipboard.writeText(valid.join("\n"));
+    } catch (err) {
+      console.warn("[IPC] clipboard:copyFiles failed:", err);
+      return false;
+    }
     return true;
   });
 
@@ -1241,13 +1275,25 @@ async function createMainWindow() {
 
   mainWindow.webContents.on(
     "console-message",
-    (_, level, message, line, sourceId) => {
+    // Un seul paramètre déclaré : Electron 35+ émet un avertissement de
+    // dépréciation si le listener déclare les anciens arguments positionnels.
+    (event, ...legacyArgs) => {
+      const [legacyLevel, legacyMessage, legacyLine, legacySourceId] = legacyArgs;
+      // Electron 35+ : détails dans l'objet événement (level en texte :
+      // "info" | "warning" | "error" | "debug"). Anciennes versions : arguments
+      // positionnels (level numérique). On accepte les deux formes.
+      const hasDetails =
+        event && typeof event === "object" && typeof event.message === "string";
+      const level = hasDetails ? event.level : legacyLevel;
+      const message = hasDetails ? event.message : legacyMessage;
+      const line = hasDetails ? event.lineNumber : legacyLine;
+      const sourceId = hasDetails ? event.sourceId : legacySourceId;
       // Electron level mapping can mark console.log as warning depending on runtime.
       // Normalize it so routine renderer logs stay in `log`.
       let levelLabel = "log";
-      if (level >= 3) {
+      if (level === "error" || (typeof level === "number" && level >= 3)) {
         levelLabel = "error";
-      } else if (level === 2) {
+      } else if (level === "warning" || level === 2) {
         levelLabel = "warn";
       }
       // eslint-disable-next-line no-console

@@ -94,11 +94,11 @@
     }
   },
   "devDependencies": {
-    "electron": "^34.0.0",
-    "electron-builder": "^24.13.3",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
     "rcedit": "^4.0.1"
   },
   "dependencies": {
-    "ws": "^8.18.3"
+    "ws": "^8.23.4"
   }
 }
