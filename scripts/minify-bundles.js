@@ -73,8 +73,20 @@ async function minifyFile(bundle, dryRun) {
     `  ${bundle.label}: ${(sizeBefore / 1024).toFixed(1)}KB → ${(sizeAfter / 1024).toFixed(1)}KB (−${savedKB}KB, −${reduction}%)`,
   );
 
+  if (!result.code) throw new Error("terser returned empty output");
+
   if (!dryRun) {
-    await fsp.writeFile(bundle.out, result.code, "utf8");
+    // Écriture atomique : un échec en cours d'écriture (fichier verrouillé,
+    // antivirus...) ne doit jamais laisser un .min.js vide ou tronqué, car les
+    // scripts de release le copient par-dessus le bundle d'origine.
+    const tmpOut = `${bundle.out}.tmp-${process.pid}`;
+    try {
+      await fsp.writeFile(tmpOut, result.code, "utf8");
+      await fsp.rename(tmpOut, bundle.out);
+    } catch (error) {
+      await fsp.rm(tmpOut, { force: true }).catch(() => {});
+      throw error;
+    }
     console.log(`    → ${path.relative(ROOT, bundle.out)}`);
   }
 
@@ -86,13 +98,20 @@ async function main() {
   console.log(`[minify-bundles] ${dryRun ? "DRY RUN" : "Minifying"}...\n`);
 
   const results = [];
+  let failed = 0;
   for (const bundle of BUNDLES) {
     try {
       const r = await minifyFile(bundle, dryRun);
       results.push(r);
     } catch (error) {
+      failed += 1;
       console.error(`  ${bundle.label}: FAILED — ${error.message}`);
     }
+  }
+  if (failed > 0) {
+    // Les releases copient les .min.js : un échec doit les arrêter plutôt que
+    // de livrer une version minifiée périmée.
+    process.exitCode = 1;
   }
 
   if (results.length > 0) {

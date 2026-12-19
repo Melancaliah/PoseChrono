@@ -2971,6 +2971,32 @@ function isCustomPauseTick(sessionMode, customQueue, currentStepIndex) {
   );
 }
 
+/**
+ * Crée l'horloge "1 tick / seconde réelle" du timer de session.
+ * Repli défensif sur setInterval si le module partagé est indisponible
+ * (même comportement qu'avant l'introduction de l'horloge recalée).
+ */
+function createSessionSecondTicker(onTick) {
+  if (typeof TIMER_TICK_UTILS?.createSecondTicker === "function") {
+    return TIMER_TICK_UTILS.createSecondTicker({ onTick, intervalMs: 1000 });
+  }
+  logMissingShared("TIMER_TICK_UTILS.createSecondTicker");
+  let intervalId = null;
+  return {
+    start() {
+      if (intervalId !== null) clearInterval(intervalId);
+      intervalId = setInterval(() => onTick({ isCatchUp: false }), 1000);
+    },
+    stop() {
+      if (intervalId !== null) clearInterval(intervalId);
+      intervalId = null;
+    },
+    isRunning() {
+      return intervalId !== null;
+    },
+  };
+}
+
 function shouldEnterMemoryHiddenPhaseTick(input) {
   if (!TIMER_TICK_UTILS?.shouldEnterMemoryHiddenPhase) {
     logMissingShared("TIMER_TICK_UTILS.shouldEnterMemoryHiddenPhase");
@@ -6779,6 +6805,18 @@ const SYNC_SESSION_MEDIA_MIME_BY_EXT = {
 let syncPendingSessionPackMediaOrderKeys = null;
 let syncPendingRuntimeMediaOrderKeys = null;
 let syncOnlineMediaCacheByIdentity = new Map();
+// Dernier pack média téléchargé (participant) : permet de l'enregistrer après
+// coup (option activée après le téléchargement, écran de fin de session).
+// Les images restent disponibles tant qu'elles sont dans le cache en ligne.
+let syncLastDownloadedMediaForSave = null;
+let syncDownloadedMediaSaveInProgress = false;
+// Assigné par setupSyncSessionModalBindings (accès aux fonctions d'enregistrement).
+let syncPersistDownloadedMediaHandler = null;
+// Hôte : images réellement envoyées aux participants pour la session en cours.
+// Réappliquées après chaque rechargement de la liste locale (relance du plugin
+// Eagle, retour aux réglages, changement de dossier...) pour que l'hôte ne
+// tire jamais une image que les participants n'ont pas.
+let syncHostSharedMediaPack = null;
 let syncParticipantPackValidationState = {
   sessionCode: "",
   packHash: "",
@@ -6791,11 +6829,17 @@ let _eagleLocalSyncProcess = null;
 
 async function killEagleLocalSyncServer() {
   // Desktop Electron : arreter via IPC si disponible
-  if (window.poseChronoDesktop?.sync?.stopLocalServer) {
-    try { window.poseChronoDesktop.sync.stopLocalServer(); } catch (_) {}
-  }
-
   let killedInProcess = false;
+  if (window.poseChronoDesktop?.sync?.stopLocalServer) {
+    // Attendre que le port soit libéré avant de rendre la main (un
+    // redémarrage immédiat tombait sinon sur un port encore occupé).
+    try { await window.poseChronoDesktop.sync.stopLocalServer(); } catch (_) {}
+    // Desktop : le serveur tourne dans l'app et vient d'être arrêté. Pas de
+    // POST /shutdown "pour les orphelins" : envoyé sans attendre, il pouvait
+    // arriver après un redémarrage et tuer le NOUVEAU serveur. Le démarrage
+    // desktop nettoie déjà lui-même un éventuel serveur orphelin.
+    killedInProcess = true;
+  }
   if (_eagleLocalSyncProcess) {
     if (_eagleLocalSyncProcess.inProcess) {
       // Serveur charge en in-process via require() : appeler stopServer()
@@ -9542,6 +9586,52 @@ function getRuntimeMediaSourceFromItem(item) {
   return normalizeRuntimeMediaPath(rawPath);
 }
 
+/**
+ * Réduit un nom de média reçu d'un hôte distant à un nom de fichier simple
+ * (sans extension) sûr sur Windows/macOS/Linux : aucun séparateur de chemin,
+ * pas de "..", pas de caractères interdits ni de nom réservé Windows.
+ * Retire aussi l'extension si le nom la contient déjà ("pose.jpg" + "jpg").
+ */
+function sanitizeSyncSaveFileBaseName(rawName, ext, fallback) {
+  let name = String(rawName || "")
+    .replace(/[\u0000-\u001f\u007f<>:"/\\|?*]/g, "_")
+    .trim();
+  const extSuffix = ext ? `.${String(ext).toLowerCase()}` : "";
+  if (extSuffix && name.toLowerCase().endsWith(extSuffix)) {
+    name = name.slice(0, name.length - extSuffix.length);
+  }
+  name = name
+    .replace(/^[\s.]+/, "")
+    .replace(/[\s.]+$/, "")
+    .slice(0, 120)
+    .replace(/[\s.]+$/, "");
+  if (!name || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i.test(name)) {
+    return fallback;
+  }
+  return name;
+}
+
+/**
+ * Clés "nom|extension|taille" pour repérer une image déjà importée dans
+ * Eagle. Le nom peut contenir ou non l'extension ("main" / "main.png") selon
+ * l'origine : on génère les deux formes. jpeg et jpg sont équivalents.
+ */
+function getSyncEagleItemDedupKeys(rawName, rawExt, rawSize) {
+  const size = Math.max(0, Number(rawSize || 0) || 0);
+  let ext = String(rawExt || "").trim().toLowerCase().replace(/^\./, "");
+  if (ext === "jpeg") ext = "jpg";
+  const name = String(rawName || "").trim().toLowerCase();
+  if (!name || !ext || size <= 0) return [];
+  const names = new Set([name]);
+  const lastDot = name.lastIndexOf(".");
+  if (lastDot > 0) {
+    let nameExt = name.slice(lastDot + 1);
+    if (nameExt === "jpeg") nameExt = "jpg";
+    if (nameExt === ext) names.add(name.slice(0, lastDot));
+  }
+  return Array.from(names, (n) => `${n}|${ext}|${size}`);
+}
+
 function normalizeSyncSessionMediaExt(extValue) {
   const ext = String(extValue || "")
     .trim()
@@ -9708,6 +9798,79 @@ function clearSyncOnlineMediaCache() {
     }
   });
   syncOnlineMediaCacheByIdentity.clear();
+  // Les images ne sont plus en mémoire : plus rien à enregistrer.
+  updateReviewSaveSyncImagesButton();
+}
+
+/**
+ * Images du dernier téléchargement encore disponibles en mémoire (même
+ * source blob que dans le cache en ligne, donc non révoquées).
+ */
+function getSyncDownloadedMediaEntriesForSave() {
+  const last = syncLastDownloadedMediaForSave;
+  if (
+    !last ||
+    !Array.isArray(last.entries) ||
+    !(syncOnlineMediaCacheByIdentity instanceof Map)
+  ) {
+    return [];
+  }
+  return last.entries.filter((entry) => {
+    const identity = String(entry?.identity || "").trim();
+    if (!identity) return false;
+    const cached = syncOnlineMediaCacheByIdentity.get(identity);
+    return !!cached && cached.source === entry.source;
+  });
+}
+
+function hasSyncDownloadedMediaForSave() {
+  return getSyncDownloadedMediaEntriesForSave().length > 0;
+}
+
+/**
+ * Images téléchargées qui ont été affichées pendant la session, dans l'ordre
+ * où elles ont été vues (pour le bouton de l'écran de fin).
+ */
+function getSyncSessionSeenEntriesForSave() {
+  const available = getSyncDownloadedMediaEntriesForSave();
+  if (available.length <= 0 || !Array.isArray(state.imagesSeen)) return [];
+  const byIdentity = new Map();
+  available.forEach((entry) => byIdentity.set(String(entry.identity || "").trim(), entry));
+  const out = [];
+  const used = new Set();
+  state.imagesSeen.forEach((item) => {
+    const identity = getSyncMediaIdentity(item);
+    if (!identity || used.has(identity)) return;
+    const entry = byIdentity.get(identity);
+    if (!entry) return;
+    used.add(identity);
+    out.push(entry);
+  });
+  return out;
+}
+
+/** Affiche le bouton "Enregistrer les images" de l'écran de fin si utile. */
+function updateReviewSaveSyncImagesButton() {
+  const btn = document.getElementById("review-save-sync-images-btn");
+  if (!btn) return;
+  const available =
+    typeof syncPersistDownloadedMediaHandler === "function" &&
+    getSyncSessionSeenEntriesForSave().length > 0;
+  btn.classList.toggle("hidden", !available);
+  btn.disabled = syncDownloadedMediaSaveInProgress;
+  if (!available) return;
+  const isDesktop = isDesktopStandaloneRuntime();
+  const key = isDesktop
+    ? "sync.saveSessionImagesToFolder"
+    : "sync.saveSessionImagesToLibrary";
+  const label = btn.querySelector("[data-i18n]");
+  if (label) {
+    label.setAttribute("data-i18n", key);
+    label.textContent = getI18nText(
+      key,
+      isDesktop ? "Save session images to folder" : "Save session images to library",
+    );
+  }
 }
 
 function clearSyncParticipantPackValidation() {
@@ -10050,6 +10213,18 @@ function applySyncHostOnlinePackMediaSelection(pack) {
   updateStartButtonState();
   updateTimerDisplay();
   return true;
+}
+
+function reapplySyncHostSharedMediaSelection() {
+  const shared = syncHostSharedMediaPack;
+  if (!shared || !shared.pack) return false;
+  if (!isSyncSessionHostActive()) return false;
+  const currentCode = String(syncSessionServiceState?.sessionCode || "").trim();
+  if (!currentCode || currentCode !== shared.sessionCode) {
+    syncHostSharedMediaPack = null;
+    return false;
+  }
+  return applySyncHostOnlinePackMediaSelection(shared.pack);
 }
 
 function normalizeSyncSessionPackMediaOrderKeys(input) {
@@ -12810,6 +12985,10 @@ function setupSyncSessionModalBindings() {
     });
   }
 
+  // Remet le bouton "serveur local" à jour quand le serveur est arrêté hors
+  // de ce bouton (ex. l'hôte ferme la session). Assigné ci-dessous.
+  let refreshLocalServerButtonAfterStop = null;
+
   if (startLocalServerBtn) {
     // Flag anti-flicker : tant qu'un démarrage est en cours, on ne doit pas
     // laisser le health check périodique écraser l'état "Lancement..." par
@@ -12925,25 +13104,51 @@ function setupSyncSessionModalBindings() {
       runHealthCheck();
     }
 
-    // Keep checking every 5s while modal is visible
-    const healthInterval = setInterval(() => {
-      if (localServerStoppedManually) return;
-      const ct = UIPreferences.get("syncConnectionType", "local");
-      if (ct !== "local" || modal.classList.contains("hidden")) {
+    // Vérifier toutes les 5 s tant que la fenêtre est visible. L'intervalle est
+    // arrêté à la fermeture et RELANCÉ à chaque réouverture (avant, il était
+    // coupé définitivement à la première fermeture : le bouton restait
+    // "Serveur local prêt" même une fois le serveur arrêté).
+    let healthInterval = null;
+    const startHealthInterval = () => {
+      if (healthInterval) return;
+      healthInterval = setInterval(() => {
+        if (localServerStoppedManually) return;
+        const ct = UIPreferences.get("syncConnectionType", "local");
+        if (ct !== "local" || modal.classList.contains("hidden")) {
+          return;
+        }
+        runHealthCheck();
+      }, SYNC_HEALTH_CHECK_MS);
+    };
+    const stopHealthInterval = () => {
+      if (!healthInterval) return;
+      clearInterval(healthInterval);
+      healthInterval = null;
+    };
+    startHealthInterval();
+
+    let modalWasHidden = modal.classList.contains("hidden");
+    const observer = new MutationObserver(() => {
+      const hiddenNow = modal.classList.contains("hidden");
+      if (hiddenNow === modalWasHidden) return;
+      modalWasHidden = hiddenNow;
+      if (hiddenNow) {
+        stopHealthInterval();
+        cleanupStartPolling();
         return;
       }
-      runHealthCheck();
-    }, SYNC_HEALTH_CHECK_MS);
-
-    // Clean up interval when modal closes
-    const observer = new MutationObserver(() => {
-      if (modal.classList.contains("hidden")) {
-        clearInterval(healthInterval);
-        cleanupStartPolling();
-        observer.disconnect();
+      // Réouverture : état à jour tout de suite, puis toutes les 5 s.
+      if (UIPreferences.get("syncConnectionType", "local") === "local") {
+        void runHealthCheck();
       }
+      startHealthInterval();
     });
     observer.observe(modal, { attributes: true, attributeFilter: ["class"] });
+
+    refreshLocalServerButtonAfterStop = () => {
+      cleanupStartPolling();
+      markServerPending({ force: true });
+    };
 
     // Anti-spam : cooldown court après chaque transition réussie (start/stop)
     // pour éviter qu'un clic multiple ne déclenche plusieurs toasts successifs.
@@ -13398,7 +13603,15 @@ function setupSyncSessionModalBindings() {
       syncParticipantTransferInProgress = false;
       syncParticipantLastDownloadedPackHash = null;
       await service.leaveSession();
-      await killEagleLocalSyncServer();
+      // Seul l'hôte arrête le serveur local : un invité qui quitte ne doit pas
+      // couper le serveur (même règle qu'à la fermeture de l'app ; sur un même
+      // PC, l'invité coupait sinon le serveur de l'hôte).
+      if (wasHost) {
+        await killEagleLocalSyncServer();
+        if (typeof refreshLocalServerButtonAfterStop === "function") {
+          refreshLocalServerButtonAfterStop();
+        }
+      }
       syncSessionLastParticipantsCount = null;
       setSyncSessionModalRole(wasHost ? "host" : "join");
       renderSyncSessionStatus(modal);
@@ -13682,6 +13895,16 @@ function setupSyncSessionModalBindings() {
               error,
             );
           }
+          const sharedKeysCount = Array.isArray(effectivePack?.session?.mediaOrderKeys)
+            ? effectivePack.session.mediaOrderKeys.length
+            : 0;
+          syncHostSharedMediaPack =
+            sharedKeysCount > 0
+              ? {
+                  sessionCode: String(syncSessionServiceState?.sessionCode || "").trim(),
+                  pack: effectivePack,
+                }
+              : null;
           const appliedHostSelection =
             applySyncHostOnlinePackMediaSelection(effectivePack);
           const appliedPackManifest =
@@ -13950,7 +14173,8 @@ function setupSyncSessionModalBindings() {
   }
 
   // ─── Save downloaded media to Eagle library ───
-  async function saveSyncDownloadedMediaToEagleLibrary(downloadResult, mediaRefs, onProgress) {
+  async function saveSyncDownloadedMediaToEagleLibrary(downloadResult, mediaRefs, onProgress, saveOptions = {}) {
+    const abortSignal = saveOptions?.signal || null;
     const adapter = getPlatformAdapter();
     if (
       !adapter?.capabilities?.itemAdd ||
@@ -13972,6 +14196,24 @@ function setupSyncSessionModalBindings() {
     const folderId = pcFolder?.id;
     if (!folderId) return { saved: 0 };
 
+    // 1b. Images déjà présentes dans ce dossier (nom + extension + taille) :
+    // on ne les réimporte pas. item.get({ folders }) est bugué côté Eagle
+    // (toujours 0 résultat) : on filtre la liste complète côté client.
+    // En cas d'échec, liste vide = comportement d'avant (import de tout).
+    const existingKeys = new Set();
+    try {
+      const allItems = await platformItemGet({});
+      if (Array.isArray(allItems)) {
+        allItems.forEach((item) => {
+          if (!item || item.isDeleted) return;
+          if (!Array.isArray(item.folders) || !item.folders.includes(folderId)) return;
+          getSyncEagleItemDedupKeys(item.name, item.ext, item.size).forEach((k) =>
+            existingKeys.add(k),
+          );
+        });
+      }
+    } catch (_) {}
+
     // 2. Build metadata lookup by identity
     const metaByIdentity = new Map();
     if (Array.isArray(mediaRefs)) {
@@ -13982,10 +14224,20 @@ function setupSyncSessionModalBindings() {
 
     // 3. Import each downloaded file into Eagle
     let saved = 0;
+    let alreadyPresent = 0;
     const entries = downloadResult?.entries || [];
     const total = entries.length;
     for (let idx = 0; idx < total; idx++) {
+      if (abortSignal?.aborted) break;
       const entry = entries[idx];
+      const entryKeys = getSyncEagleItemDedupKeys(entry.name, entry.ext, entry.size);
+      if (entryKeys.some((k) => existingKeys.has(k))) {
+        alreadyPresent++;
+        if (typeof onProgress === "function") {
+          onProgress({ done: idx + 1, total, saved });
+        }
+        continue;
+      }
       try {
         const base64 = await blobUrlToBase64(entry.source);
         const mime = entry.mime || "image/jpeg";
@@ -14017,32 +14269,43 @@ function setupSyncSessionModalBindings() {
         onProgress({ done: idx + 1, total, saved });
       }
     }
-    return { saved };
+    return { saved, alreadyPresent };
   }
 
   // ─── Save downloaded media to a local folder (Desktop) ───
-  async function saveSyncDownloadedMediaToFolder(downloadResult, onProgress) {
+  async function saveSyncDownloadedMediaToFolder(downloadResult, onProgress, saveOptions = {}) {
+    const abortSignal = saveOptions?.signal || null;
     // 1. Show directory picker
     const result = await platformDialogShowOpenDialog({
       properties: ["openDirectory", "createDirectory"],
-      title: getI18nText("sync.savePackToFolder", "Save images to folder"),
+      title:
+        saveOptions?.title ||
+        getI18nText("sync.savePackToFolder", "Save images to folder"),
     });
     if (result?.canceled || !result?.filePaths?.[0]) return { saved: 0 };
 
     const destDir = result.filePaths[0];
     let saved = 0;
+    let failed = 0;
+    let alreadyPresent = 0;
     const entries = downloadResult?.entries || [];
     const total = entries.length;
     for (let idx = 0; idx < total; idx++) {
+      if (abortSignal?.aborted) break;
       const entry = entries[idx];
       try {
         const base64 = await blobUrlToBase64(entry.source);
         const ext = entry.ext || "jpg";
-        const name = entry.name || ("pose-" + idx);
+        // Le nom vient de l'hôte distant : on le réduit à un nom de fichier
+        // simple pour qu'il ne puisse pas sortir du dossier choisi.
+        const name = sanitizeSyncSaveFileBaseName(entry.name, ext, "pose-" + (idx + 1));
         const filePath = destDir + "/" + name + "." + ext;
-        await platformFileSaveBuffer(filePath, base64);
-        saved++;
+        const result = await platformFileSaveBuffer(filePath, base64);
+        if (result === "exists") alreadyPresent++;
+        else if (result) saved++;
+        else failed++;
       } catch (err) {
+        failed++;
         console.warn(
           "[Sync] Failed to save media to folder:",
           entry.identity,
@@ -14053,8 +14316,185 @@ function setupSyncSessionModalBindings() {
         onProgress({ done: idx + 1, total, saved });
       }
     }
-    return { saved, path: destDir };
+    return { saved, failed, alreadyPresent, path: destDir };
   }
+
+  // ─── Enregistrement (dossier sur desktop, bibliothèque sur Eagle) + message ───
+  async function runSyncDownloadedMediaSave(entries, mediaRefs, onProgress, saveOptions = {}) {
+    const input = { entries: Array.isArray(entries) ? entries : [] };
+    if (isDesktopStandaloneRuntime()) {
+      const saveResult = await saveSyncDownloadedMediaToFolder(input, onProgress, saveOptions);
+      const existing = Math.max(0, Number(saveResult.alreadyPresent || 0) || 0);
+      if (saveResult.failed > 0) {
+        showSyncSessionToast({
+          type: "warning",
+          message: getI18nText(
+            "sync.savedToFolderPartialToast",
+            "{{count}} images saved to {{path}}, {{failed}} failed",
+            {
+              count: saveResult.saved + existing,
+              failed: saveResult.failed,
+              path: saveResult.path || "",
+            },
+          ),
+          duration: 3600,
+        });
+      } else if (existing > 0 && saveResult.saved > 0) {
+        showSyncSessionToast({
+          type: "success",
+          message: getI18nText(
+            "sync.savedToFolderWithExistingToast",
+            "{{count}} images saved to {{path}}, {{existing}} already there",
+            { count: saveResult.saved, existing, path: saveResult.path || "" },
+          ),
+          duration: 3200,
+        });
+      } else if (existing > 0) {
+        showSyncSessionToast({
+          type: "success",
+          message: getI18nText(
+            "sync.allAlreadyInFolderToast",
+            "All images ({{existing}}) are already in {{path}}",
+            { existing, path: saveResult.path || "" },
+          ),
+          duration: 3200,
+        });
+      } else if (saveResult.saved > 0) {
+        showSyncSessionToast({
+          type: "success",
+          message: getI18nText(
+            "sync.savedToFolderToast",
+            "{{count}} images saved to {{path}}",
+            { count: saveResult.saved, path: saveResult.path || "" },
+          ),
+          duration: 2800,
+        });
+      }
+      return saveResult;
+    }
+    const saveResult = await saveSyncDownloadedMediaToEagleLibrary(
+      input,
+      mediaRefs,
+      onProgress,
+      saveOptions,
+    );
+    const existingInLibrary = Math.max(0, Number(saveResult.alreadyPresent || 0) || 0);
+    if (saveResult.saved > 0 && existingInLibrary > 0) {
+      showSyncSessionToast({
+        type: "success",
+        message: getI18nText(
+          "sync.savedToLibraryWithExistingToast",
+          "{{count}} images saved to library, {{existing}} already there",
+          { count: saveResult.saved, existing: existingInLibrary },
+        ),
+        duration: 3200,
+      });
+    } else if (saveResult.saved > 0) {
+      showSyncSessionToast({
+        type: "success",
+        message: getI18nText(
+          "sync.savedToLibraryToast",
+          "{{count}} images saved to library",
+          { count: saveResult.saved },
+        ),
+        duration: 2800,
+      });
+    } else if (existingInLibrary > 0) {
+      showSyncSessionToast({
+        type: "success",
+        message: getI18nText(
+          "sync.allAlreadyInLibraryToast",
+          "All images ({{existing}}) are already in the library",
+          { existing: existingInLibrary },
+        ),
+        duration: 3200,
+      });
+    }
+    return saveResult;
+  }
+
+  // ─── Enregistrer après coup les images du dernier téléchargement ───
+  // (option activée après le téléchargement, ou bouton de l'écran de fin)
+  async function persistSyncDownloadedMediaNow(options = {}) {
+    if (syncDownloadedMediaSaveInProgress || syncParticipantTransferInProgress) {
+      return { saved: 0 };
+    }
+    const scope = options?.scope === "session" ? "session" : "pack";
+    const entries =
+      scope === "session"
+        ? getSyncSessionSeenEntriesForSave()
+        : getSyncDownloadedMediaEntriesForSave();
+    if (entries.length <= 0) {
+      showSyncSessionToast({
+        type: "warning",
+        message: getI18nText(
+          "sync.saveImagesUnavailable",
+          "Downloaded images are no longer available. Download them again to save them.",
+        ),
+        duration: 3200,
+      });
+      updateReviewSaveSyncImagesButton();
+      return { saved: 0 };
+    }
+    const last = syncLastDownloadedMediaForSave;
+    syncDownloadedMediaSaveInProgress = true;
+    updateReviewSaveSyncImagesButton();
+    const savingLabel = getI18nText("sync.downloadStatusSaving", "Saving to library...");
+    const isDesktopSave = isDesktopStandaloneRuntime();
+    const modalTitle =
+      scope === "session"
+        ? isDesktopSave
+          ? getI18nText("sync.saveSessionImagesToFolder", "Save session images to folder")
+          : getI18nText("sync.saveSessionImagesToLibrary", "Save session images to library")
+        : isDesktopSave
+          ? getI18nText("sync.savePackToFolder", "Save images to folder")
+          : getI18nText("sync.savePackToLibrary", "Save images to library");
+    try {
+      openSyncTransferModal({
+        title: modalTitle,
+        status: savingLabel,
+        tone: "warning",
+      });
+      updateSyncTransferModalState({
+        status: savingLabel,
+        tone: "warning",
+        done: 0,
+        total: Math.max(1, entries.length),
+        loading: true,
+      });
+      const saveResult = await runSyncDownloadedMediaSave(
+        entries,
+        last?.mediaRefs,
+        ({ done, total }) => {
+          updateSyncTransferModalState({
+            status: savingLabel,
+            tone: "warning",
+            done: Math.max(0, done),
+            total: Math.max(1, total),
+            loading: true,
+          });
+        },
+        { signal: getSyncTransferAbortSignal(), title: modalTitle },
+      );
+      // Seul l'enregistrement du pack complet compte comme "pack enregistré".
+      if (
+        scope === "pack" &&
+        last &&
+        (saveResult.saved > 0 || saveResult.alreadyPresent > 0)
+      ) {
+        last.saved = true;
+      }
+      return saveResult;
+    } catch (saveErr) {
+      console.warn("[Sync] Save to library/folder failed:", saveErr);
+      return { saved: 0 };
+    } finally {
+      closeSyncTransferModal();
+      syncDownloadedMediaSaveInProgress = false;
+      updateReviewSaveSyncImagesButton();
+    }
+  }
+  syncPersistDownloadedMediaHandler = persistSyncDownloadedMediaNow;
 
   const handleDownloadOnlinePackClick = async () => {
     const service = ensureSyncSessionService(modal);
@@ -14211,6 +14651,17 @@ function setupSyncSessionModalBindings() {
       );
       const applyResult = applySyncSessionPackManifest(pack);
 
+      // Mémoriser ce téléchargement pour pouvoir l'enregistrer plus tard
+      // (option activée après coup, écran de fin de session).
+      syncLastDownloadedMediaForSave =
+        Array.isArray(downloadResult?.entries) && downloadResult.entries.length > 0
+          ? {
+              entries: downloadResult.entries.slice(),
+              mediaRefs: Array.isArray(pack.mediaRefs) ? pack.mediaRefs : [],
+              saved: false,
+            }
+          : null;
+
       // ─── Persistent save (if checkbox is checked) ───
       const saveToggle = document.getElementById("sync-session-save-pack-toggle");
       const shouldSave = saveToggle?.checked === true;
@@ -14232,39 +14683,23 @@ function setupSyncSessionModalBindings() {
             total: Math.max(1, downloadResult.entries.length),
             loading: true,
           });
-          if (isDesktopStandaloneRuntime()) {
-            const saveResult = await saveSyncDownloadedMediaToFolder(downloadResult, saveProgressCb);
-            if (saveResult.saved > 0) {
-              showSyncSessionToast({
-                type: "success",
-                message: getI18nText(
-                  "sync.savedToFolderToast",
-                  "{{count}} images saved to {{path}}",
-                  { count: saveResult.saved, path: saveResult.path || "" },
-                ),
-                duration: 2800,
-              });
-            }
-          } else {
-            const saveResult = await saveSyncDownloadedMediaToEagleLibrary(
-              downloadResult,
-              pack.mediaRefs,
-              saveProgressCb,
-            );
-            if (saveResult.saved > 0) {
-              showSyncSessionToast({
-                type: "success",
-                message: getI18nText(
-                  "sync.savedToLibraryToast",
-                  "{{count}} images saved to library",
-                  { count: saveResult.saved },
-                ),
-                duration: 2800,
-              });
-            }
+          syncDownloadedMediaSaveInProgress = true;
+          const saveResult = await runSyncDownloadedMediaSave(
+            downloadResult.entries,
+            pack.mediaRefs,
+            saveProgressCb,
+            { signal: getSyncTransferAbortSignal() },
+          );
+          if (
+            syncLastDownloadedMediaForSave &&
+            (saveResult.saved > 0 || saveResult.alreadyPresent > 0)
+          ) {
+            syncLastDownloadedMediaForSave.saved = true;
           }
         } catch (saveErr) {
           console.warn("[Sync] Save to library/folder failed:", saveErr);
+        } finally {
+          syncDownloadedMediaSaveInProgress = false;
         }
       }
 
@@ -14689,6 +15124,20 @@ function setupSyncSessionModalBindings() {
       "click",
       handleDownloadOnlinePackClick,
     );
+  }
+
+  // Activer "Enregistrer les images" APRÈS un téléchargement : enregistre tout
+  // de suite les images déjà reçues (sans les retélécharger). Pendant un
+  // téléchargement, rien à faire ici : la fin du téléchargement lit l'option.
+  const savePackToggle = document.getElementById("sync-session-save-pack-toggle");
+  if (savePackToggle) {
+    savePackToggle.addEventListener("change", () => {
+      if (!savePackToggle.checked) return;
+      if (syncParticipantTransferInProgress || syncDownloadedMediaSaveInProgress) return;
+      const last = syncLastDownloadedMediaForSave;
+      if (!last || last.saved || !hasSyncDownloadedMediaForSave()) return;
+      void persistSyncDownloadedMediaNow();
+    });
   }
 
   const transferCancelBtn = document.getElementById(
@@ -17551,6 +18000,17 @@ function registerSessionEntryAndModeBindings() {
     onAddCustomStep: () => addStepToQueue(false),
     onAddCustomPause: () => addStepToQueue(true),
   });
+
+  // Écran de fin : enregistrer les images reçues en session en ligne.
+  const reviewSaveSyncImagesBtn = document.getElementById(
+    "review-save-sync-images-btn",
+  );
+  if (reviewSaveSyncImagesBtn) {
+    reviewSaveSyncImagesBtn.addEventListener("click", () => {
+      if (typeof syncPersistDownloadedMediaHandler !== "function") return;
+      void syncPersistDownloadedMediaHandler({ scope: "session" });
+    });
+  }
 }
 
 function registerClassicAndMemoryTypeBindings(input = {}) {
@@ -18228,6 +18688,11 @@ async function loadImages() {
       state.images = shuffleSessionMediaItems(state.images);
     }
 
+    // Hôte en ligne : ne garder que les images envoyées aux participants.
+    if (reapplySyncHostSharedMediaSelection() && state.randomShuffle && state.images.length > 1) {
+      state.images = shuffleSessionMediaItems(state.images);
+    }
+
     const appliedPendingPackOrder = applyPendingSyncSessionPackMediaOrder();
     if (appliedPendingPackOrder) {
       showSyncSessionToast({
@@ -18415,6 +18880,9 @@ function startSession() {
   if (isSyncSessionParticipantActive() && !syncRuntimeApplyInProgress) {
     return;
   }
+  // Hôte en ligne : ne tirer que parmi les images envoyées aux participants
+  // (la liste locale a pu être rechargée en entier depuis l'upload).
+  reapplySyncHostSharedMediaSelection();
   if (state.images.length === 0) return;
 
   state.imagesSeen = [];
@@ -18529,7 +18997,8 @@ function startTimer() {
     // --- FORCE L'AFFICHAGE IMMÉDIAT ICI ---
     updateRelaxDisplay();
 
-    state.timerInterval = setInterval(() => {
+    // Horloge recalée sur le temps réel (voir createSessionSecondTicker).
+    const relaxTicker = createSessionSecondTicker(() => {
       if (!state.isPlaying) return;
       state.timeRemaining++;
       state.totalSessionTime++;
@@ -18537,7 +19006,10 @@ function startTimer() {
 
       updateRelaxDisplay(); // Mise à jour à chaque seconde
       maybeScheduleSyncRuntimeHeartbeat();
-    }, 1000);
+    });
+    state.timerInterval = relaxTicker;
+    relaxTicker.start();
+    scheduleScreenWakeLockUpdate();
     return;
   }
 
@@ -18546,7 +19018,10 @@ function startTimer() {
     progressBar.style.display = UIPreferences.get("showProgressBar", true)
       ? "block"
       : "none";
-  state.timerInterval = setInterval(() => {
+  // Horloge recalée sur le temps réel : si le thread a été bloqué ou la fenêtre
+  // ralentie, les secondes manquées sont rattrapées (isCatchUp = tick de
+  // rattrapage qui n'est pas le dernier de la salve).
+  const sessionTicker = createSessionSecondTicker(({ isCatchUp } = {}) => {
     if (!state.isPlaying) return;
     state.timeRemaining--;
 
@@ -18621,7 +19096,8 @@ function startTimer() {
         isCustomPause,
         thresholdOverride: UIPreferences.get(PREF_KEY_TICK_SOUND_THRESHOLD, 15),
       });
-      if (tickDecision.playTick) {
+      // Pas de rafale de "tick" lors d'un rattrapage : seul le dernier sonne.
+      if (tickDecision.playTick && !isCatchUp) {
         SoundManager.play("tick", { volume: tickDecision.volume });
       }
       if (
@@ -18661,14 +19137,20 @@ function startTimer() {
         nextImage({ sessionSource: "auto" });
       }, 100);
     }
-  }, 1000);
+  });
+  state.timerInterval = sessionTicker;
+  sessionTicker.start();
+  scheduleScreenWakeLockUpdate();
 }
 
 function stopTimer() {
-  // Cleanup rigoureux de l'intervalle
-  if (state.timerInterval) {
-    clearInterval(state.timerInterval);
-    state.timerInterval = null;
+  // Cleanup rigoureux de l'horloge (ticker recalé, ou id d'intervalle legacy)
+  const activeTimer = state.timerInterval;
+  state.timerInterval = null;
+  if (activeTimer && typeof activeTimer.stop === "function") {
+    activeTimer.stop();
+  } else if (activeTimer !== null && activeTimer !== undefined) {
+    clearInterval(activeTimer);
   }
   state.isPlaying = false;
   updatePlayPauseIcon();
@@ -18676,12 +19158,94 @@ function stopTimer() {
   // Ajouter la classe paused à la progress-bar
   if (progressBar) progressBar.classList.add("paused");
 
-  // S'assurer qu'aucun intervalle fantôme ne reste
-  if (typeof state.timerInterval === "number") {
-    clearInterval(state.timerInterval);
-    state.timerInterval = null;
-  }
+  scheduleScreenWakeLockUpdate();
   scheduleSyncRuntimeState("timer-stopped");
+}
+
+// ================================================================
+// MAINTIEN DE L'ÉCRAN ALLUMÉ PENDANT UNE SESSION (Screen Wake Lock API)
+// ================================================================
+// Quand on dessine sur papier, on ne touche ni souris ni clavier pendant
+// plusieurs minutes : sans verrou, l'écran de veille / la mise en veille de
+// l'écran peut se déclencher en pleine pose. On demande donc au navigateur de
+// garder l'écran allumé tant que le timer tourne, et on relâche dès la pause,
+// l'arrêt ou la fin de session. Totalement silencieux si l'API n'existe pas
+// (ex. contexte non sécurisé) ou si la demande est refusée.
+let screenWakeLockSentinel = null;
+let screenWakeLockRequestPending = false;
+let screenWakeLockUpdateScheduled = false;
+let screenWakeLockVisibilityBound = false;
+
+function isScreenWakeLockWanted() {
+  return !!(state.isPlaying && state.timerInterval);
+}
+
+function scheduleScreenWakeLockUpdate() {
+  // startTimer() appelle stopTimer() puis relance : on coalesce pour éviter
+  // un relâchement/reprise inutile du verrou à chaque pose.
+  if (screenWakeLockUpdateScheduled) return;
+  screenWakeLockUpdateScheduled = true;
+  const run = () => {
+    screenWakeLockUpdateScheduled = false;
+    void updateScreenWakeLock();
+  };
+  if (typeof queueMicrotask === "function") queueMicrotask(run);
+  else Promise.resolve().then(run);
+}
+
+async function updateScreenWakeLock() {
+  const wakeLockApi =
+    typeof navigator !== "undefined" ? navigator.wakeLock : undefined;
+  if (!wakeLockApi || typeof wakeLockApi.request !== "function") return;
+  bindScreenWakeLockVisibilityHandler();
+
+  if (!isScreenWakeLockWanted()) {
+    const sentinel = screenWakeLockSentinel;
+    screenWakeLockSentinel = null;
+    if (sentinel && !sentinel.released) {
+      try {
+        await sentinel.release();
+      } catch (_) {}
+    }
+    return;
+  }
+
+  if (screenWakeLockSentinel && !screenWakeLockSentinel.released) return;
+  if (screenWakeLockRequestPending) return;
+  // La demande échoue si la page n'est pas visible : on réessaiera au retour.
+  if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+    return;
+  }
+
+  screenWakeLockRequestPending = true;
+  try {
+    const sentinel = await wakeLockApi.request("screen");
+    // Le timer a pu s'arrêter pendant l'attente : ne pas garder un verrou orphelin.
+    if (!isScreenWakeLockWanted()) {
+      try {
+        await sentinel.release();
+      } catch (_) {}
+      return;
+    }
+    screenWakeLockSentinel = sentinel;
+    sentinel.addEventListener?.("release", () => {
+      if (screenWakeLockSentinel === sentinel) screenWakeLockSentinel = null;
+    });
+  } catch (_) {
+    // Refus / API indisponible : comportement identique à avant (pas de verrou).
+  } finally {
+    screenWakeLockRequestPending = false;
+  }
+}
+
+function bindScreenWakeLockVisibilityHandler() {
+  if (screenWakeLockVisibilityBound || typeof document === "undefined") return;
+  screenWakeLockVisibilityBound = true;
+  // Le navigateur relâche automatiquement le verrou quand la page est masquée :
+  // on le redemande au retour si le timer tourne toujours.
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") scheduleScreenWakeLockUpdate();
+  });
 }
 
 function ensureSeenMetaForImage(image) {
@@ -25561,6 +26125,7 @@ function showReview() {
   drawingScreen.classList.add("hidden");
   reviewScreen.classList.remove("hidden");
   document.body.classList.add("review-active");
+  updateReviewSaveSyncImagesButton();
   scheduleSyncRuntimeState("session-review", { force: true });
 
   // Fermer l'image info overlay s'il est ouvert

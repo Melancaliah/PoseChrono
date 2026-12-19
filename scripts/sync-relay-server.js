@@ -4,6 +4,7 @@
 const http = require("http");
 const crypto = require("crypto");
 const os = require("os");
+const net = require("net");
 
 function resolveWebSocketServerCtor() {
   try {
@@ -117,6 +118,23 @@ const MAX_SESSION_MEDIA_TOTAL_BYTES = Math.max(
   Number(process.env.POSECHRONO_SYNC_MAX_SESSION_MEDIA_TOTAL_BYTES || 256 * 1024 * 1024) ||
     256 * 1024 * 1024,
 );
+// Plafond des médias stockés toutes salles confondues. Par défaut 300 Mo :
+// tient sur une instance 512 Mo (Render free) avec la marge du processus.
+const MAX_GLOBAL_SESSION_MEDIA_BYTES = Math.max(
+  MAX_SESSION_MEDIA_FILE_BYTES,
+  Number(process.env.POSECHRONO_SYNC_MAX_GLOBAL_MEDIA_BYTES || 300 * 1024 * 1024) ||
+    300 * 1024 * 1024,
+);
+let lastGlobalMediaCapacityLogAt = 0;
+
+function getGlobalSessionMediaBytes(state) {
+  let total = 0;
+  if (!state || !(state.rooms instanceof Map)) return 0;
+  state.rooms.forEach((room) => {
+    total += Math.max(0, Number(room?.sessionMediaTotalBytes || 0) || 0);
+  });
+  return total;
+}
 const MAX_RTC_SIGNAL_BYTES = Math.max(
   4096,
   Number(process.env.POSECHRONO_SYNC_MAX_RTC_SIGNAL_BYTES || 240000) || 240000,
@@ -657,7 +675,10 @@ function normalizeSessionMediaFilePayload(input) {
     mime,
     size,
     sha256: computedSha256,
-    dataBase64,
+    // Stocké en binaire (Buffer, hors du tas JavaScript) et non en base64 :
+    // les chaînes base64 pèsent 4/3 de la taille et remplissaient le tas V8
+    // (~256 Mo sur une instance 512 Mo) -> crash "heap out of memory".
+    data: decoded,
   };
 }
 
@@ -1120,14 +1141,109 @@ function normalizeSharedPlaybackRequestPayload(input) {
   };
 }
 
-const MAX_CONNECTIONS_PER_IP = 10;
+const MAX_CONNECTIONS_PER_IP = Math.max(
+  1,
+  Number(process.env.POSECHRONO_SYNC_MAX_CONNECTIONS_PER_IP || 10) || 10,
+);
+
+// Derrière un reverse proxy (Render, etc.), l'adresse de la socket TCP est
+// celle du proxy, identique pour tous les clients : la limite par IP
+// bloquerait alors tout le monde au-delà de MAX_CONNECTIONS_PER_IP. On lit
+// donc l'IP réelle dans les en-têtes du proxy, mais SEULEMENT quand on sait
+// être derrière un proxy (sinon un client pourrait forger l'en-tête).
+// - Render expose RENDER=true (doc officielle : variables d'environnement).
+// - POSECHRONO_SYNC_TRUST_PROXY=1 force l'activation, =0 la désactive.
+const TRUST_PROXY_HEADERS =
+  process.env.POSECHRONO_SYNC_TRUST_PROXY === "1" ||
+  (process.env.RENDER === "true" && process.env.POSECHRONO_SYNC_TRUST_PROXY !== "0");
+
+// Échecs de mot de passe tolérés par IP (en plus de la limite par connexion,
+// qu'il suffisait de contourner en se reconnectant). Seuls les ÉCHECS comptent :
+// une classe entière derrière la même IP qui saisit le bon mot de passe n'est
+// jamais bloquée.
+const PASSWORD_IP_FAILURE_WINDOW_MS = 60000;
+const PASSWORD_IP_FAILURE_MAX = Math.max(
+  1,
+  Number(process.env.POSECHRONO_SYNC_PASSWORD_IP_FAILURE_MAX || 20) || 20,
+);
 
 function createRelayState() {
   return {
     rooms: new Map(),
     clients: new Map(), // ws -> { subscriptions:Set<string>, joinedBySession:Map<string,string> }
     connectionsPerIp: new Map(), // ip -> count
+    passwordFailuresByIp: new Map(), // ip -> { windowStartMs, count }
   };
+}
+
+// IP résolue à la connexion (utilisée pour les limites et les logs).
+const resolvedClientIpByWs = new WeakMap();
+
+function normalizeIpCandidate(value) {
+  const raw = String(value || "").trim();
+  if (!raw) return "";
+  // IPv4 avec port éventuel ("1.2.3.4:5678") ou IPv6 entre crochets.
+  let candidate = raw;
+  const bracketed = /^\[([^\]]+)\](?::\d+)?$/.exec(candidate);
+  if (bracketed) candidate = bracketed[1];
+  else if (/^\d{1,3}(?:\.\d{1,3}){3}:\d+$/.test(candidate)) candidate = candidate.split(":")[0];
+  return net.isIP(candidate) ? candidate : "";
+}
+
+function readSingleHeader(headers, name) {
+  const value = headers ? headers[name] : undefined;
+  return Array.isArray(value) ? value[0] : value;
+}
+
+/**
+ * IP du client pour les limites anti-abus.
+ * Sans proxy de confiance : adresse de la socket (comportement historique).
+ * Avec proxy de confiance : en-têtes posés par la plateforme, avec repli sur
+ * la socket si aucun n'est exploitable.
+ */
+function resolveClientIp(req, ws) {
+  const socketAddress = normalizeString(
+    (req && req.socket && req.socket.remoteAddress) ||
+      (ws && ws._socket && typeof ws._socket === "object" ? ws._socket.remoteAddress : ""),
+    "unknown",
+  );
+  if (!TRUST_PROXY_HEADERS || !req || !req.headers) return socketAddress;
+
+  const direct =
+    normalizeIpCandidate(readSingleHeader(req.headers, "cf-connecting-ip")) ||
+    normalizeIpCandidate(readSingleHeader(req.headers, "true-client-ip"));
+  if (direct) return direct;
+
+  const forwardedFor = String(readSingleHeader(req.headers, "x-forwarded-for") || "");
+  const firstHop = normalizeIpCandidate(forwardedFor.split(",")[0]);
+  return firstHop || socketAddress;
+}
+
+function isIpPasswordBlocked(state, ip, timestampMs) {
+  const entry = state.passwordFailuresByIp.get(ip);
+  if (!entry) return false;
+  if (timestampMs - entry.windowStartMs > PASSWORD_IP_FAILURE_WINDOW_MS) {
+    state.passwordFailuresByIp.delete(ip);
+    return false;
+  }
+  return entry.count >= PASSWORD_IP_FAILURE_MAX;
+}
+
+function recordIpPasswordFailure(state, ip, timestampMs) {
+  const entry = state.passwordFailuresByIp.get(ip);
+  if (!entry || timestampMs - entry.windowStartMs > PASSWORD_IP_FAILURE_WINDOW_MS) {
+    state.passwordFailuresByIp.set(ip, { windowStartMs: timestampMs, count: 1 });
+    return;
+  }
+  entry.count += 1;
+}
+
+function pruneIpPasswordFailures(state, timestampMs) {
+  for (const [ip, entry] of state.passwordFailuresByIp) {
+    if (timestampMs - entry.windowStartMs > PASSWORD_IP_FAILURE_WINDOW_MS) {
+      state.passwordFailuresByIp.delete(ip);
+    }
+  }
 }
 
 const PASSWORD_RATE_LIMIT_WINDOW_MS = 60000;
@@ -1271,6 +1387,8 @@ function isDrawingSyncRateLimited(clientState, sessionCode, timestampMs) {
 }
 
 function getClientAddress(ws) {
+  const resolved = ws ? resolvedClientIpByWs.get(ws) : "";
+  if (resolved) return resolved;
   return normalizeString(
     ws && ws._socket && typeof ws._socket === "object" ? ws._socket.remoteAddress : "",
     "unknown",
@@ -1826,6 +1944,21 @@ function uploadSessionMediaFile(state, payload) {
   if (!previousFile && room.sessionMediaFiles.size >= MAX_SESSION_MEDIA_FILES) {
     throw new Error("session-media-too-large");
   }
+  // Plafond mémoire global (toutes sessions) : plusieurs salles sous leur
+  // limite individuelle ne doivent pas pouvoir faire tomber le serveur.
+  // Même code d'erreur que la limite par salle : les clients existants
+  // comptent simplement le fichier comme "en échec" et continuent.
+  const globalTotal = getGlobalSessionMediaBytes(state);
+  if (globalTotal - previousSize + file.size > MAX_GLOBAL_SESSION_MEDIA_BYTES) {
+    const ts = nowMs();
+    if (ts - lastGlobalMediaCapacityLogAt > 10000) {
+      lastGlobalMediaCapacityLogAt = ts;
+      console.warn(
+        `[sync-relay] media-global-capacity-reached session=${sessionCode} used=${Math.round(globalTotal / 1048576)}MB limit=${Math.round(MAX_GLOBAL_SESSION_MEDIA_BYTES / 1048576)}MB`,
+      );
+    }
+    throw new Error("session-media-too-large");
+  }
 
   const storedFile = {
     identity: file.identity,
@@ -1834,7 +1967,7 @@ function uploadSessionMediaFile(state, payload) {
     mime: file.mime,
     size: file.size,
     sha256: file.sha256,
-    dataBase64: file.dataBase64,
+    data: file.data,
     updatedAt: nowMs(),
   };
   room.sessionMediaFiles.set(file.identity, storedFile);
@@ -2019,7 +2152,8 @@ function getSessionMediaFile(state, payload) {
       mime: String(entry.mime || "").trim().toLowerCase(),
       size: Math.max(0, Number(entry.size || 0) || 0),
       sha256: String(entry.sha256 || "").trim().toLowerCase(),
-      dataBase64: String(entry.dataBase64 || "").trim(),
+      // Encodé en base64 uniquement au moment de l'envoi (chaîne temporaire).
+      dataBase64: Buffer.isBuffer(entry.data) ? entry.data.toString("base64") : "",
       updatedAt: Math.max(0, Number(entry.updatedAt || 0) || 0),
     },
   };
@@ -2304,6 +2438,16 @@ async function main() {
     res.end(JSON.stringify({ ok: false, error: "not-found" }));
   });
 
+  // Toutes les connexions TCP ouvertes, pour pouvoir les fermer à l'arrêt :
+  // server.close() n'arrête que l'écoute, une connexion HTTP "keep-alive"
+  // déjà ouverte continuait de répondre à /health après l'arrêt, et l'app
+  // affichait "Serveur local prêt" alors que le serveur était arrêté.
+  const openSockets = new Set();
+  server.on("connection", (socket) => {
+    openSockets.add(socket);
+    socket.on("close", () => openSockets.delete(socket));
+  });
+
   const wss = new WebSocketServer({
     server,
     maxPayload: MAX_PAYLOAD_BYTES,
@@ -2315,6 +2459,7 @@ async function main() {
       if (removed > 0) {
         console.log(`[sync-relay] expired idle rooms closed: ${removed}`);
       }
+      pruneIpPasswordFailures(state, nowMs());
     } catch (error) {
       console.warn("[sync-relay] room cleanup error:", error);
     }
@@ -2323,13 +2468,16 @@ async function main() {
     cleanupIntervalId.unref();
   }
 
-  wss.on("connection", (ws) => {
+  wss.on("connection", (ws, req) => {
     if (wss.clients.size > MAX_CONNECTIONS) {
       console.warn(`[sync-relay] max connections reached (${MAX_CONNECTIONS}), rejecting`);
       try { ws.close(1013, "server-full"); } catch (_) {}
       return;
     }
-    const clientIp = getClientAddress(ws);
+    // IP figée pour toute la vie de la connexion : le décompte par IP à la
+    // fermeture utilise exactement la même clé qu'à l'ouverture.
+    const clientIp = resolveClientIp(req, ws);
+    resolvedClientIpByWs.set(ws, clientIp);
     const ipCount = (state.connectionsPerIp.get(clientIp) || 0) + 1;
     if (ipCount > MAX_CONNECTIONS_PER_IP) {
       console.warn(`[sync-relay] too many connections from IP ${clientIp} (${ipCount}), rejecting`);
@@ -2421,6 +2569,14 @@ async function main() {
           }
           if (isPasswordRateLimited(clientState, nowMs())) {
             logSecurityEvent(ws, clientState, "password-rate-limited", {
+              action,
+              sessionCode: sessionCodeForTracking,
+            });
+            throw new Error("too-many-password-attempts");
+          }
+          // Même limite à l'échelle de l'IP : se reconnecter ne la remet pas à zéro.
+          if (isIpPasswordBlocked(state, clientIp, nowMs())) {
+            logSecurityEvent(ws, clientState, "password-ip-rate-limited", {
               action,
               sessionCode: sessionCodeForTracking,
             });
@@ -2518,6 +2674,9 @@ async function main() {
         sendResponse(ws, requestId, result);
       } catch (error) {
         const errorCode = normalizeString(error?.message, "request-failed");
+        if (action === "joinRoom" && errorCode === "invalid-password") {
+          recordIpPasswordFailure(state, clientIp, nowMs());
+        }
         if (
           errorCode === "forbidden-not-host" ||
           errorCode === "forbidden-host-impersonation" ||
@@ -2562,12 +2721,11 @@ async function main() {
     });
 
     ws.on("close", () => {
-      const closingIp = getClientAddress(ws);
-      const currentCount = state.connectionsPerIp.get(closingIp) || 0;
+      const currentCount = state.connectionsPerIp.get(clientIp) || 0;
       if (currentCount <= 1) {
-        state.connectionsPerIp.delete(closingIp);
+        state.connectionsPerIp.delete(clientIp);
       } else {
-        state.connectionsPerIp.set(closingIp, currentCount - 1);
+        state.connectionsPerIp.set(clientIp, currentCount - 1);
       }
       detachClientFromRooms(state, ws);
     });
@@ -2615,6 +2773,14 @@ async function main() {
         client.close(1001, "server-shutdown");
       } catch (_) {}
     });
+    // Laisser partir les messages de fermeture, puis couper toutes les
+    // connexions restantes (dont les connexions HTTP keep-alive).
+    setTimeout(() => {
+      openSockets.forEach((socket) => {
+        try { socket.destroy(); } catch (_) {}
+      });
+      openSockets.clear();
+    }, 250);
 
     // Créer une promesse qui résout quand le port est libéré
     const done = new Promise((resolve) => {

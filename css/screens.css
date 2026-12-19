@@ -1092,6 +1092,8 @@ video {
   display: flex;
   justify-content: center;
   align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
   width: 100%;
   padding: 15px 0 25px 0;
 }
@@ -1099,7 +1101,36 @@ video {
 #close-review-btn {
   width: fit-content;
   padding: 12px 40px;
-  margin: 0 auto;
+  margin: 0;
+}
+
+/* Enregistrer les images reçues en session en ligne (participant) */
+#review-save-sync-images-btn {
+  width: fit-content;
+  padding: 12px 24px;
+  background: transparent;
+  border: 1px solid var(--border-primary);
+  border-radius: 8px;
+  color: var(--color-primary-light);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color var(--transition-normal),
+    transform 0.2s ease-out;
+}
+
+#review-save-sync-images-btn:hover:not(:disabled) {
+  background: var(--bg-primary-subtle);
+}
+
+#review-save-sync-images-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+#review-save-sync-images-btn.hidden {
+  display: none;
 }
 
 .review-duration-toggle {

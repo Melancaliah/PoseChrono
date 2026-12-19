@@ -12,11 +12,17 @@ const {
   shell,
 } = require("electron");
 
+const crypto = require("crypto");
+
 const {
   isPathAllowed,
   isValidStorageKey,
   sanitizeDialogOptions,
   isAllowedUpdateUrl,
+  isAllowedUpdateDownloadUrl,
+  parseSha256Digest,
+  isOpenableMediaPath,
+  isSavableBufferPath,
   filterAllowedPaths,
   ALLOWED_MESSAGEBOX_KEYS,
   ALLOWED_OPEN_DIALOG_KEYS,
@@ -126,6 +132,23 @@ let scanCache = {
   byId: new Map(),
   items: [],
 };
+// Dossiers choisis par l'utilisateur dans une boîte de dialogue native
+// (openDirectory) pendant cette exécution : destinations autorisées pour
+// file:saveBuffer, sans toucher aux dossiers de médias configurés.
+const userPickedSaveDirectories = new Set();
+const SAVE_BUFFER_MAX_NAME_ATTEMPTS = 1000;
+
+/** Vrai si le fichier existe et a exactement ce contenu (taille puis octets). */
+async function isSameFileContent(filePath, buffer) {
+  try {
+    const stat = await fsp.stat(filePath);
+    if (!stat.isFile() || stat.size !== buffer.length) return false;
+    const existing = await fsp.readFile(filePath);
+    return existing.equals(buffer);
+  } catch (_) {
+    return false;
+  }
+}
 const bootTraceMainStartMs = Date.now();
 
 function logBootTraceMain(step, details = null) {
@@ -263,17 +286,20 @@ async function startLocalSyncRelay() {
     };
   }
 }
-function stopLocalSyncRelay() {
-  if (localSyncRelayProcess && localSyncRelayProcess.inProcess) {
+async function stopLocalSyncRelay() {
+  const running = localSyncRelayProcess;
+  localSyncRelayProcess = null;
+  if (running && running.inProcess) {
     try {
-      const serverModule = require(localSyncRelayProcess.script);
+      const serverModule = require(running.script);
       if (serverModule && typeof serverModule.stopServer === "function") {
-        serverModule.stopServer();
+        // Attendre la libération du port (stopServer a son propre délai de
+        // sécurité) : un redémarrage juste après ne tombe plus sur un port occupé.
+        await serverModule.stopServer();
       }
-      try { delete require.cache[localSyncRelayProcess.script]; } catch (_) {}
+      try { delete require.cache[running.script]; } catch (_) {}
     } catch (_) {}
   }
-  localSyncRelayProcess = null;
   return { ok: true };
 }
 function migrateLegacyDevUserDataIfNeeded() {
@@ -828,6 +854,10 @@ function registerIpcHandlers() {
     const safe = sanitizeDialogOptions(options, ALLOWED_OPEN_DIALOG_KEYS);
     const result = await dialog.showOpenDialog(win, safe);
 
+    // Un dossier choisi ici par l'utilisateur (ex. "Enregistrer les images dans
+    // un dossier") devient une destination d'écriture autorisée pour
+    // file:saveBuffer. Il ne doit PAS remplacer les dossiers de médias
+    // configurés : ceux-ci se gèrent uniquement via posechrono:folders:*.
     if (
       result &&
       !result.canceled &&
@@ -837,8 +867,11 @@ function registerIpcHandlers() {
       Array.isArray(safe.properties) &&
       safe.properties.includes("openDirectory")
     ) {
-      await setConfiguredMediaFolders(result.filePaths);
-      scanCache = { key: "", byId: new Map(), items: [] };
+      for (const dirPath of result.filePaths) {
+        if (typeof dirPath === "string" && dirPath.trim()) {
+          userPickedSaveDirectories.add(path.resolve(dirPath));
+        }
+      }
     }
 
     return result;
@@ -1002,6 +1035,18 @@ function registerIpcHandlers() {
       console.warn("[IPC] shell:openPath blocked — path outside allowed roots:", resolved);
       return false;
     }
+    // shell.openPath exécute les programmes : n'ouvrir que des dossiers ou des
+    // médias, jamais un exécutable/script déposé dans un dossier d'images.
+    let isDirectory = false;
+    try {
+      isDirectory = (await fsp.stat(resolved)).isDirectory();
+    } catch (_) {
+      return false;
+    }
+    if (!isDirectory && !isOpenableMediaPath(resolved)) {
+      console.warn("[IPC] shell:openPath blocked — not a media file or folder:", resolved);
+      return false;
+    }
     await shell.openPath(resolved);
     return true;
   });
@@ -1028,16 +1073,38 @@ function registerIpcHandlers() {
     }
     try {
       const resolved = path.resolve(filePath);
-      const allowedRoots = await getAllowedFileRoots();
+      const allowedRoots = [
+        ...(await getAllowedFileRoots()),
+        ...userPickedSaveDirectories,
+      ];
       if (!isPathAllowed(resolved, allowedRoots)) {
         console.warn("[IPC] file:saveBuffer blocked — path outside allowed roots:", resolved);
+        return false;
+      }
+      if (!isSavableBufferPath(resolved)) {
+        console.warn("[IPC] file:saveBuffer blocked — file type not allowed:", resolved);
         return false;
       }
       const dir = path.dirname(resolved);
       await fsp.mkdir(dir, { recursive: true });
       const buffer = Buffer.from(base64Data, "base64");
-      await fsp.writeFile(resolved, buffer);
-      return true;
+      // Ne jamais écraser un fichier existant : "nom.jpg" -> "nom (2).jpg"...
+      // Si un fichier IDENTIQUE existe déjà (même nom ou variante "(n)"),
+      // rien n'est écrit : renvoie "exists" (valeur vraie, comptée à part).
+      const ext = path.extname(resolved);
+      const base = resolved.slice(0, resolved.length - ext.length);
+      for (let attempt = 1; attempt <= SAVE_BUFFER_MAX_NAME_ATTEMPTS; attempt += 1) {
+        const candidate = attempt === 1 ? resolved : `${base} (${attempt})${ext}`;
+        try {
+          await fsp.writeFile(candidate, buffer, { flag: "wx" });
+          return true;
+        } catch (err) {
+          if (!err || err.code !== "EEXIST") throw err;
+          if (await isSameFileContent(candidate, buffer)) return "exists";
+        }
+      }
+      console.warn("[IPC] file:saveBuffer: no free file name for", resolved);
+      return false;
     } catch (err) {
       console.error("[desktop] file:saveBuffer error:", err);
       return false;
@@ -1063,11 +1130,25 @@ function registerIpcHandlers() {
   });
 
   ipcMain.handle("posechrono:update:install", async (_, url) => {
-    if (!isAllowedUpdateUrl(url)) {
-      console.warn("[IPC] update:install blocked — URL not in allowed domains:", url);
+    // On n'installe QUE la mise à jour que le main process a lui-même trouvée
+    // via l'API GitHub : l'URL fournie par l'interface doit correspondre
+    // exactement, elle ne peut pas désigner un autre fichier.
+    const pending = pendingUpdate;
+    if (!pending || typeof url !== "string" || url !== pending.url) {
+      console.warn("[IPC] update:install blocked — URL does not match the detected update:", url);
       return false;
     }
-    downloadAndInstallUpdate(url).catch(() => {});
+    if (!isAllowedUpdateDownloadUrl(pending.url)) {
+      console.warn("[IPC] update:install blocked — URL not from official releases:", pending.url);
+      return false;
+    }
+    if (updateInstallInProgress) return false;
+    updateInstallInProgress = true;
+    downloadAndInstallUpdate(pending)
+      .catch(() => {})
+      .finally(() => {
+        updateInstallInProgress = false;
+      });
     return true;
   });
 }
@@ -1193,6 +1274,40 @@ async function createMainWindow() {
     logBootTraceMain("webContents.did-finish-load");
   });
 
+  // Aucune page distante ne doit s'ouvrir DANS l'application (elle hériterait
+  // du preload et donc des API IPC). Les liens http(s) — ex. page de release
+  // GitHub proposée par la notification de mise à jour — partent dans le
+  // navigateur du système. Les autres cibles (fichiers locaux) gardent le
+  // comportement par défaut d'Electron.
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    let protocol = "";
+    try {
+      protocol = new URL(url).protocol;
+    } catch (_) {
+      return { action: "allow" };
+    }
+    if (protocol === "https:" || protocol === "http:") {
+      shell.openExternal(url).catch(() => {});
+      return { action: "deny" };
+    }
+    return { action: "allow" };
+  });
+
+  // Empêche la fenêtre principale de naviguer vers une page distante.
+  // Les navigations locales (file:, rechargement) restent inchangées.
+  mainWindow.webContents.on("will-navigate", (event, url) => {
+    let protocol = "";
+    try {
+      protocol = new URL(url).protocol;
+    } catch (_) {
+      return;
+    }
+    if (protocol === "https:" || protocol === "http:") {
+      event.preventDefault();
+      shell.openExternal(url).catch(() => {});
+    }
+  });
+
   mainWindow.webContents.on("render-process-gone", (_, details) => {
     // eslint-disable-next-line no-console
     console.error("[desktop:web] render-process-gone:", details);
@@ -1263,6 +1378,12 @@ function fetchJson(url) {
   });
 }
 
+// Mise à jour détectée par le main process (seule source de vérité pour
+// update:install) : { version, url, sha256, size }.
+let pendingUpdate = null;
+let updateInstallInProgress = false;
+const UPDATE_DOWNLOAD_MAX_REDIRECTS = 5;
+
 async function checkForUpdates() {
   if (!mainWindow || mainWindow.isDestroyed()) return;
 
@@ -1272,90 +1393,188 @@ async function checkForUpdates() {
 
   if (!remoteVersion || compareVersions(remoteVersion, localVersion) <= 0) return;
 
-  // Find the Windows .exe asset
-  let downloadUrl = release.html_url; // fallback: release page
-  if (Array.isArray(release.assets)) {
+  // Repli : page de la release (ouverte dans le navigateur du système).
+  let notifyUrl = String(release.html_url || "");
+  pendingUpdate = null;
+
+  // L'installation automatique n'existe que sous Windows (installeur NSIS).
+  // Sur macOS / Linux on propose seulement la page de téléchargement.
+  if (process.platform === "win32" && Array.isArray(release.assets)) {
     const winAsset = release.assets.find(
-      (a) => /windows/i.test(a.name) && /\.exe$/i.test(a.name),
+      (a) => a && /windows/i.test(String(a.name || "")) && /\.exe$/i.test(String(a.name || "")),
     );
-    if (winAsset && winAsset.browser_download_url) {
-      downloadUrl = winAsset.browser_download_url;
+    const assetUrl = winAsset ? String(winAsset.browser_download_url || "") : "";
+    if (assetUrl && isAllowedUpdateDownloadUrl(assetUrl)) {
+      const assetSize = Number(winAsset.size);
+      pendingUpdate = {
+        version: remoteVersion,
+        url: assetUrl,
+        sha256: parseSha256Digest(winAsset.digest),
+        size: Number.isFinite(assetSize) && assetSize > 0 ? assetSize : null,
+      };
+      notifyUrl = assetUrl;
     }
   }
 
+  if (!notifyUrl) return;
   mainWindow.webContents.send("posechrono:update:available", {
     version: remoteVersion,
-    url: downloadUrl,
+    url: notifyUrl,
   });
 }
 
-function downloadFile(url, destPath) {
+/**
+ * Télécharge une mise à jour en vérifiant :
+ * - chaque saut de redirection (dépôt officiel ou CDN de release GitHub) ;
+ * - la taille annoncée par l'API GitHub (si connue) ;
+ * - l'empreinte SHA-256 annoncée par l'API GitHub (si connue).
+ * Le fichier est supprimé en cas d'échec.
+ */
+function downloadUpdateFile(url, destPath, { expectedSha256 = null, expectedSize = null } = {}) {
   return new Promise((resolve, reject) => {
-    const file = fs.createWriteStream(destPath);
-    const request = net.request(url);
-    request.setHeader("User-Agent", "PoseChrono-Desktop");
-    request.on("response", (response) => {
-      // Follow redirects (GitHub asset URLs redirect to S3)
-      if (
-        (response.statusCode === 301 || response.statusCode === 302) &&
-        response.headers.location
-      ) {
-        file.close();
-        fs.unlinkSync(destPath);
-        const redirectUrl = Array.isArray(response.headers.location)
-          ? response.headers.location[0]
-          : response.headers.location;
-        return downloadFile(redirectUrl, destPath).then(resolve, reject);
+    if (!isAllowedUpdateUrl(url)) {
+      reject(new Error("update-url-not-allowed"));
+      return;
+    }
+
+    let settled = false;
+    let file = null;
+    const fail = (err) => {
+      if (settled) return;
+      settled = true;
+      const error = err instanceof Error ? err : new Error(String(err));
+      // On ne rejette qu'APRÈS suppression du fichier partiel / invalide :
+      // aucun binaire non vérifié ne reste sur le disque.
+      const cleanupThenReject = () => {
+        fsp.unlink(destPath)
+          .catch(() => {})
+          .finally(() => reject(error));
+      };
+      if (file && !file.closed) {
+        file.once("close", cleanupThenReject);
+        file.destroy();
+      } else {
+        cleanupThenReject();
       }
-      if (response.statusCode !== 200) {
-        file.close();
-        reject(new Error(`Download failed: HTTP ${response.statusCode}`));
+    };
+
+    let redirects = 0;
+    const request = net.request({ url, redirect: "manual" });
+    request.setHeader("User-Agent", "PoseChrono-Desktop");
+
+    // Mode manuel : chaque redirection doit être validée explicitement
+    // (sinon net.request les suivrait sans contrôle d'hôte).
+    request.on("redirect", (_status, _method, redirectUrl) => {
+      redirects += 1;
+      if (redirects > UPDATE_DOWNLOAD_MAX_REDIRECTS) {
+        request.abort();
+        fail(new Error("update-too-many-redirects"));
         return;
       }
-      response.on("data", (chunk) => file.write(chunk));
-      response.on("end", () => file.end(() => resolve(destPath)));
+      if (!isAllowedUpdateUrl(redirectUrl)) {
+        request.abort();
+        fail(new Error("update-redirect-not-allowed"));
+        return;
+      }
+      request.followRedirect();
     });
-    request.on("error", (err) => {
-      file.close();
-      reject(err);
+
+    request.on("response", (response) => {
+      if (response.statusCode !== 200) {
+        fail(new Error(`Download failed: HTTP ${response.statusCode}`));
+        return;
+      }
+      const hash = crypto.createHash("sha256");
+      let receivedBytes = 0;
+      file = fs.createWriteStream(destPath);
+      file.on("error", fail);
+      response.on("error", fail);
+      response.on("data", (chunk) => {
+        if (settled) return;
+        receivedBytes += chunk.length;
+        hash.update(chunk);
+        file.write(chunk);
+      });
+      response.on("end", () => {
+        if (settled) return;
+        file.end(() => {
+          if (settled) return;
+          if (expectedSize && receivedBytes !== expectedSize) {
+            fail(new Error("update-size-mismatch"));
+            return;
+          }
+          const actualSha256 = hash.digest("hex");
+          if (expectedSha256 && actualSha256 !== expectedSha256) {
+            fail(new Error("update-integrity-check-failed"));
+            return;
+          }
+          settled = true;
+          resolve(destPath);
+        });
+      });
     });
+
+    request.on("error", fail);
     request.end();
   });
 }
 
-async function downloadAndInstallUpdate(url) {
+async function downloadAndInstallUpdate(update) {
   if (!mainWindow || mainWindow.isDestroyed()) return;
+
+  const sendProgress = (payload) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send("posechrono:update:progress", payload);
+    }
+  };
 
   const fileName = "PoseChrono-Update.exe";
   const destPath = path.join(os.tmpdir(), fileName);
 
   // Notify renderer: download started
-  mainWindow.webContents.send("posechrono:update:progress", {
-    status: "downloading",
-  });
+  sendProgress({ status: "downloading" });
 
   try {
-    await downloadFile(url, destPath);
-  } catch (err) {
-    mainWindow.webContents.send("posechrono:update:progress", {
-      status: "error",
-      error: String(err.message || err),
+    await downloadUpdateFile(update.url, destPath, {
+      expectedSha256: update.sha256,
+      expectedSize: update.size,
     });
+  } catch (err) {
+    console.warn("[desktop:update] download failed:", err);
+    sendProgress({ status: "error", error: String(err.message || err) });
     return;
+  }
+  if (!update.sha256) {
+    console.warn("[desktop:update] no SHA-256 digest published for this asset; size check only.");
   }
 
   // Notify renderer: launching installer
-  mainWindow.webContents.send("posechrono:update:progress", {
-    status: "installing",
+  sendProgress({ status: "installing" });
+
+  // Lance l'installeur NSIS en silencieux, puis quitte UNIQUEMENT si le
+  // lancement a réussi (sinon on reste ouvert et on signale l'erreur).
+  await new Promise((resolve) => {
+    let child;
+    try {
+      child = spawnProcess(destPath, ["/S"], {
+        detached: true,
+        stdio: "ignore",
+      });
+    } catch (err) {
+      sendProgress({ status: "error", error: String(err.message || err) });
+      resolve();
+      return;
+    }
+    child.once("error", (err) => {
+      sendProgress({ status: "error", error: String(err.message || err) });
+      resolve();
+    });
+    child.once("spawn", () => {
+      child.unref();
+      resolve();
+      app.quit();
+    });
   });
-
-  // Launch NSIS installer in silent mode and quit
-  spawnProcess(destPath, ["/S"], {
-    detached: true,
-    stdio: "ignore",
-  }).unref();
-
-  app.quit();
 }
 
 // ────────────────────────────────────────────────────────────────────

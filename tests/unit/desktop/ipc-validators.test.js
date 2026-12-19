@@ -155,6 +155,96 @@ describe("ipc-validators", () => {
       expect(isAllowedUpdateUrl("not-a-url")).toBe(false);
       expect(isAllowedUpdateUrl(42)).toBe(false);
     });
+
+    it("accepte le CDN de redirection actuel de GitHub (release-assets)", () => {
+      // Redirection réelle observée pour PoseChrono_v1.1.3_windows.exe
+      expect(
+        isAllowedUpdateUrl(
+          "https://release-assets.githubusercontent.com/github-production-release-asset/1155930544/3489262e-716c-4b7f-8ef6-47062aefbf71?sp=r",
+        ),
+      ).toBe(true);
+    });
+
+    it("rejette les releases d'un autre dépôt GitHub", () => {
+      expect(
+        isAllowedUpdateUrl("https://github.com/attacker/repo/releases/download/1.0/PoseChrono_windows.exe"),
+      ).toBe(false);
+      expect(
+        isAllowedUpdateUrl("https://github.com/Melancaliah/PoseChrono-fork/releases/download/1.0/x.exe"),
+      ).toBe(false);
+      expect(
+        isAllowedUpdateUrl("https://github.com/Melancaliah/PoseChrono/archive/refs/heads/main.zip"),
+      ).toBe(false);
+    });
+
+    it("rejette les sous-domaines non listés et les identifiants dans l'URL", () => {
+      expect(isAllowedUpdateUrl("https://gist.github.com/x/y")).toBe(false);
+      expect(isAllowedUpdateUrl("https://evil.objects.githubusercontent.com/x.exe")).toBe(false);
+      expect(
+        isAllowedUpdateUrl("https://user:pass@github.com/Melancaliah/PoseChrono/releases/download/1/x.exe"),
+      ).toBe(false);
+    });
+  });
+
+  describe("isAllowedUpdateDownloadUrl", () => {
+    it("accepte uniquement un asset de release du dépôt officiel", () => {
+      expect(
+        validators.isAllowedUpdateDownloadUrl(
+          "https://github.com/Melancaliah/PoseChrono/releases/download/1.1.3/PoseChrono_v1.1.3_windows.exe",
+        ),
+      ).toBe(true);
+      // CDN autorisé pour une redirection, mais pas comme point de départ
+      expect(
+        validators.isAllowedUpdateDownloadUrl("https://objects.githubusercontent.com/x/release.exe"),
+      ).toBe(false);
+      expect(
+        validators.isAllowedUpdateDownloadUrl("http://github.com/Melancaliah/PoseChrono/releases/download/1/x.exe"),
+      ).toBe(false);
+    });
+  });
+
+  describe("parseSha256Digest", () => {
+    const hex = "b68b23edc6d5fc278616de6cc54ceab54f2703310c63377f71cf22767c0e9437";
+
+    it("extrait le hash du format GitHub sha256:<hex>", () => {
+      expect(validators.parseSha256Digest(`sha256:${hex}`)).toBe(hex);
+      expect(validators.parseSha256Digest(`SHA256:${hex.toUpperCase()}`)).toBe(hex);
+    });
+
+    it("retourne null si absent ou invalide", () => {
+      expect(validators.parseSha256Digest(undefined)).toBe(null);
+      expect(validators.parseSha256Digest(null)).toBe(null);
+      expect(validators.parseSha256Digest("sha1:abc")).toBe(null);
+      expect(validators.parseSha256Digest(`sha256:${hex.slice(1)}`)).toBe(null);
+    });
+  });
+
+  describe("isOpenableMediaPath", () => {
+    it("accepte les médias du scanner desktop (insensible à la casse)", () => {
+      for (const f of ["a.jpg", "a.JPEG", "a.png", "a.webp", "a.gif", "a.heic", "a.mp4", "a.MOV", "a.wmv", "a.m4v"]) {
+        expect(validators.isOpenableMediaPath(`/media/photos/${f}`)).toBe(true);
+      }
+    });
+
+    it("refuse exécutables, scripts et raccourcis", () => {
+      for (const f of ["a.exe", "a.bat", "a.cmd", "a.ps1", "a.lnk", "a.vbs", "a.js", "a.html", "a.jpg.exe", "noext"]) {
+        expect(validators.isOpenableMediaPath(`/media/photos/${f}`)).toBe(false);
+      }
+    });
+  });
+
+  describe("isSavableBufferPath", () => {
+    it("accepte les types reçus en session sync", () => {
+      for (const ext of ["jpg", "jpeg", "png", "webp", "mp4", "webm"]) {
+        expect(validators.isSavableBufferPath(`/media/out/pose-1.${ext}`)).toBe(true);
+      }
+    });
+
+    it("refuse tout le reste", () => {
+      for (const f of ["x.exe", "x.json", "posechrono-desktop-prefs.json", "x.bat", "x"]) {
+        expect(validators.isSavableBufferPath(`/media/out/${f}`)).toBe(false);
+      }
+    });
   });
 
   describe("filterAllowedPaths", () => {

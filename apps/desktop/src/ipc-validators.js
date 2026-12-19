@@ -110,30 +110,109 @@ function sanitizeDialogOptions(options, allowedKeys) {
 // UPDATE URL VALIDATION
 // ================================================================
 
-const ALLOWED_UPDATE_DOMAINS = [
-  "github.com",
+// Seules les releases du dépôt officiel peuvent servir de mise à jour.
+const UPDATE_RELEASE_PATH_PREFIX = "/melancaliah/posechrono/releases/download/";
+
+// CDN vers lesquels GitHub redirige le téléchargement d'un asset de release.
+// (Vérifié : en 2026 GitHub redirige vers release-assets.githubusercontent.com.)
+const ALLOWED_UPDATE_CDN_HOSTS = new Set([
+  "release-assets.githubusercontent.com",
   "objects.githubusercontent.com",
   "github-releases.githubusercontent.com",
-];
+]);
+
+function parseHttpsUrl(url) {
+  if (typeof url !== "string") return null;
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== "https:") return null;
+    if (parsed.username || parsed.password) return null;
+    return parsed;
+  } catch (_) {
+    return null;
+  }
+}
 
 /**
- * Vérifie qu'une URL de mise à jour provient d'un domaine autorisé.
+ * URL de départ d'une mise à jour : un asset de release du dépôt officiel.
+ * @param {string} url
+ * @returns {boolean}
+ */
+function isAllowedUpdateDownloadUrl(url) {
+  const parsed = parseHttpsUrl(url);
+  if (!parsed) return false;
+  if (parsed.hostname.toLowerCase() !== "github.com") return false;
+  return parsed.pathname.toLowerCase().startsWith(UPDATE_RELEASE_PATH_PREFIX);
+}
+
+/**
+ * Vérifie chaque saut (URL initiale ou redirection) d'un téléchargement de
+ * mise à jour : dépôt officiel sur github.com, ou CDN de release GitHub.
+ * Correspondance exacte des hôtes (pas de sous-domaine joker).
  * @param {string} url
  * @returns {boolean}
  */
 function isAllowedUpdateUrl(url) {
-  if (typeof url !== "string") return false;
-  try {
-    const parsed = new URL(url);
-    if (parsed.protocol !== "https:") return false;
-    return ALLOWED_UPDATE_DOMAINS.some(
-      (domain) =>
-        parsed.hostname === domain ||
-        parsed.hostname.endsWith("." + domain),
-    );
-  } catch (_) {
-    return false;
-  }
+  const parsed = parseHttpsUrl(url);
+  if (!parsed) return false;
+  const host = parsed.hostname.toLowerCase();
+  if (host === "github.com") return isAllowedUpdateDownloadUrl(url);
+  return ALLOWED_UPDATE_CDN_HOSTS.has(host);
+}
+
+/**
+ * Extrait l'empreinte SHA-256 fournie par l'API GitHub pour un asset
+ * (champ `digest` au format "sha256:<64 hex>").
+ * @param {*} digest
+ * @returns {string|null} hex en minuscules, ou null si absent/invalide
+ */
+function parseSha256Digest(digest) {
+  if (typeof digest !== "string") return null;
+  const match = /^sha256:([0-9a-f]{64})$/i.exec(digest.trim());
+  return match ? match[1].toLowerCase() : null;
+}
+
+// ================================================================
+// FILE TYPE VALIDATION (shell:openPath / file:saveBuffer)
+// ================================================================
+
+// Médias que l'application sait afficher : strictement la liste du scanner
+// desktop (MEDIA_EXTENSIONS dans main.js). Seuls types qu'on accepte d'ouvrir
+// avec l'application par défaut du système (jamais un .exe, .bat, .lnk...).
+const OPENABLE_MEDIA_EXTENSIONS = new Set([
+  ".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".tif", ".tiff",
+  ".avif", ".heic", ".heif",
+  ".mp4", ".mov", ".avi", ".mkv", ".webm", ".wmv", ".m4v",
+]);
+
+// Fichiers écrits via file:saveBuffer : médias reçus en session sync
+// (SYNC_SESSION_MEDIA_ALLOWED_EXTENSIONS dans plugin.js) et images.
+const SAVABLE_BUFFER_EXTENSIONS = new Set([
+  ".jpg", ".jpeg", ".png", ".webp", ".mp4", ".webm",
+]);
+
+function getLowerExtension(filePath) {
+  if (typeof filePath !== "string") return "";
+  return path.extname(filePath).toLowerCase();
+}
+
+/**
+ * Un fichier peut être ouvert par shell:openPath s'il s'agit d'un média.
+ * (Les dossiers sont gérés à part par l'appelant, via fs.stat.)
+ * @param {string} filePath
+ * @returns {boolean}
+ */
+function isOpenableMediaPath(filePath) {
+  return OPENABLE_MEDIA_EXTENSIONS.has(getLowerExtension(filePath));
+}
+
+/**
+ * file:saveBuffer n'écrit que des images.
+ * @param {string} filePath
+ * @returns {boolean}
+ */
+function isSavableBufferPath(filePath) {
+  return SAVABLE_BUFFER_EXTENSIONS.has(getLowerExtension(filePath));
 }
 
 // ================================================================
@@ -161,6 +240,12 @@ module.exports = {
   isValidStorageKey,
   sanitizeDialogOptions,
   isAllowedUpdateUrl,
+  isAllowedUpdateDownloadUrl,
+  parseSha256Digest,
+  isOpenableMediaPath,
+  isSavableBufferPath,
+  OPENABLE_MEDIA_EXTENSIONS,
+  SAVABLE_BUFFER_EXTENSIONS,
   filterAllowedPaths,
   ALLOWED_MESSAGEBOX_KEYS,
   ALLOWED_OPEN_DIALOG_KEYS,
