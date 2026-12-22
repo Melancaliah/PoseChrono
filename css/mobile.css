@@ -226,6 +226,11 @@ html.pc-mobile .subtitle {
   margin-bottom: 26px;
 }
 
+/* Sans transition : sinon le bouton part du blanc par défaut au lancement. */
+html.pc-mobile .timeline-toggle-btn {
+  transition: none;
+}
+
 /* Widget des sources (dossiers / photos du téléphone). */
 html.pc-mobile .desktop-sources-summary-btn,
 html.pc-mobile .desktop-sources-add-btn {

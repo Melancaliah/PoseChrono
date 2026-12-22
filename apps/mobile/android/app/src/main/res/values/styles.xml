@@ -21,7 +21,7 @@
 
     <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
         <item name="windowSplashScreenBackground">@color/window_background</item>
-        <!-- Affiché sur 288 dp : l'icône de lancement (108 dp) serait floue. -->
+        <!-- Icône et titre, sur 288 dp ; Android ne montre que le cercle central de 192 dp. -->
         <item name="windowSplashScreenAnimatedIcon">@drawable/splash_logo</item>
         <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>
     </style>
