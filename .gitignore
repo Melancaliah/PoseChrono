@@ -5,3 +5,14 @@ dist/
 # Dépendances Node (jamais commiter node_modules)
 node_modules/
 apps/desktop/node_modules/
+
+# Clés de signature Android : ne doivent jamais être commitées (dépôt public)
+*.jks
+*.keystore
+keystore.properties
+
+# Fichiers propres à Android Studio
+/.idea/
+*.iml
+apps/mobile/android/.idea/
+apps/mobile/android/app/release/

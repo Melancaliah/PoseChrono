@@ -19,6 +19,7 @@
     "desktop:build:mac": "npm --prefix apps/desktop run build:mac",
     "desktop:build:win": "npm --prefix apps/desktop run build:win",
     "mobile:sync-web": "node scripts/sync-mobile-web.js",
+    "android:package": "node apps/mobile/scripts/package-apk.js",
     "mobile:preview": "node scripts/sync-mobile-web.js && node scripts/serve-mobile-preview.js",
     "sync:relay": "node scripts/sync-relay-server.js",
     "shared:sync": "node scripts/sync-shared-packages.js",
