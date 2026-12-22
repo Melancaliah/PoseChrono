@@ -88,6 +88,13 @@ débogage se trouve dans `android/app/build/outputs/apk/debug/`. Pour une versio
 « release » signée : **Build → Generate Signed App Bundle or APK** (garder précieusement
 le fichier de clé créé à cette occasion : il faut le même pour toutes les mises à jour).
 
+**Avis de mise à jour.** L'app consulte la dernière version publiée sur GitHub (au
+lancement, puis toutes les 6 h au plus) et propose de la télécharger, une fois par jour au
+maximum. Pour qu'il apparaisse, la release GitHub doit :
+- avoir un numéro (tag) supérieur au `versionName` installé, par exemple `1.3.0` ;
+- contenir un fichier `.apk` (par exemple `PoseChrono_v1.3.0_android.apk`), signé avec
+  **la même clé** que la version installée, sinon Android refuse la mise à jour.
+
 À chaque version distribuée, augmenter `versionCode` et mettre à jour `versionName` dans
 `android/app/build.gradle`.
 

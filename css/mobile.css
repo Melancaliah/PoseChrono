@@ -1238,3 +1238,29 @@ html.pc-mobile-phone .custom-builder-row .field-label {
 html.pc-mobile #start-btn:disabled {
   opacity: 1 !important;
 }
+
+/* ---------------------------------------------------------------
+   Messages : au-dessus du bouton de lancement ou des commandes
+   --------------------------------------------------------------- */
+
+html.pc-mobile .pc-toast-container {
+  left: calc(var(--mobile-safe-left) + 12px);
+  right: calc(var(--mobile-safe-right) + 12px);
+  bottom: calc(var(--mobile-safe-bottom) + 96px);
+  align-items: center;
+}
+
+html.pc-mobile .pc-toast {
+  width: 100%;
+  min-width: 0;
+}
+
+html.pc-mobile .pc-toast-message {
+  font-size: 14px;
+}
+
+html.pc-mobile .pc-toast-action {
+  min-height: var(--mobile-touch-target);
+  padding: 0 14px;
+  font-size: 14px;
+}

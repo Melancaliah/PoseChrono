@@ -13,6 +13,7 @@
  *    d'un curseur pour voir l'image ;
  *  - champs numériques réglables en maintenant puis en glissant ;
  *  - étapes personnalisées réordonnables au doigt ;
+ *  - avis de nouvelle version (application Android uniquement) ;
  *  - barres système masquées pendant la session (plein écran).
  *
  * Tout passe par les boutons et raccourcis existants : les restrictions des
@@ -45,7 +46,7 @@
     return dx < 0 ? "next" : "previous";
   }
 
-  globalObj.PoseChronoMobileUi = { resolveSwipe, zoomView, scrubUnits };
+  globalObj.PoseChronoMobileUi = { resolveSwipe, zoomView, scrubUnits, findUpdate };
 
   // --- Accueil : icônes dans les coins de la carte -------------------------
 
@@ -680,6 +681,102 @@
     );
   }
 
+  // --- Avis de nouvelle version --------------------------------------------
+  // Même source que l'app desktop : la dernière version publiée sur GitHub.
+  // L'APK s'ouvre dans le navigateur du téléphone ; Android demande toujours de
+  // confirmer l'installation.
+
+  const RELEASES_API =
+    "https://api.github.com/repos/Melancaliah/PoseChrono/releases/latest";
+  const DOWNLOAD_PREFIX =
+    "https://github.com/Melancaliah/PoseChrono/releases/download/";
+  const UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
+  const UPDATE_REMINDER_INTERVAL_MS = 24 * 60 * 60 * 1000;
+  const UPDATE_REMINDER_KEY = "posechrono-mobile-update-reminder";
+
+  /**
+   * Version plus récente avec un APK à télécharger, sinon null. Une version
+   * publiée sans APK (Eagle / Windows seulement) ne déclenche pas d'avis.
+   */
+  function findUpdate(release, currentVersion) {
+    const parse = (value) => {
+      const match = /^v?(\d+)\.(\d+)\.(\d+)$/.exec(String(value || "").trim());
+      return match ? match.slice(1).map(Number) : null;
+    };
+    const latest = parse(release?.tag_name);
+    const current = parse(currentVersion);
+    if (!latest || !current || release.draft || release.prerelease) return null;
+    const at = latest.findIndex((part, i) => part !== current[i]);
+    if (at < 0 || latest[at] < current[at]) return null;
+    const assets = Array.isArray(release.assets) ? release.assets : [];
+    const url = assets
+      .map((asset) => String(asset?.browser_download_url || ""))
+      .find((link) => link.startsWith(DOWNLOAD_PREFIX) && /\.apk$/i.test(link));
+    return url ? { version: latest.join("."), url } : null;
+  }
+
+  function setupUpdateNotice() {
+    if (!globalObj.poseChronoMobile.native) return;
+    let lastCheckAt = 0;
+
+    const wasRemindedRecently = (version) => {
+      try {
+        const saved = JSON.parse(globalObj.localStorage.getItem(UPDATE_REMINDER_KEY));
+        return (
+          saved?.version === version && Date.now() - saved.at < UPDATE_REMINDER_INTERVAL_MS
+        );
+      } catch (_) {
+        return false;
+      }
+    };
+
+    const check = async () => {
+      // Jamais pendant une session ou un bilan : on réessaiera au retour.
+      if (doc.getElementById("settings-screen")?.classList.contains("hidden")) return;
+      if (Date.now() - lastCheckAt < UPDATE_CHECK_INTERVAL_MS) return;
+      lastCheckAt = Date.now();
+      let update = null;
+      try {
+        const response = await fetch(RELEASES_API, {
+          headers: { Accept: "application/vnd.github+json" },
+        });
+        if (!response.ok) return;
+        update = findUpdate(await response.json(), globalObj.poseChronoMobile.version);
+      } catch (_) {
+        lastCheckAt = 0; // hors connexion : nouvel essai au prochain passage
+        return;
+      }
+      if (!update || wasRemindedRecently(update.version)) return;
+      try {
+        globalObj.localStorage.setItem(
+          UPDATE_REMINDER_KEY,
+          JSON.stringify({ version: update.version, at: Date.now() }),
+        );
+      } catch (_) {}
+      globalObj.showPoseChronoToast?.({
+        type: "info",
+        message:
+          globalObj.i18next?.t?.("update.available", { version: update.version }) ||
+          `PoseChrono v${update.version}`,
+        actionLabel: translate("update.download", "Download"),
+        onAction: () => {
+          void globalObj.getPoseChronoPlatform?.().system.openExternal(update.url);
+        },
+        duration: 15000,
+      });
+    };
+
+    setTimeout(check, 5000);
+    globalObj.addEventListener("posechrono:mobile-resume", () => setTimeout(check, 1500));
+    const home = doc.getElementById("settings-screen");
+    if (home) {
+      new MutationObserver(() => setTimeout(check, 1500)).observe(home, {
+        attributes: true,
+        attributeFilter: ["class"],
+      });
+    }
+  }
+
   // --- Plein écran pendant la session --------------------------------------
 
   function setupImmersiveSession() {
@@ -719,6 +816,7 @@
     setupNumberScrubbing();
     setupStepReordering();
     setupMouseLeftovers();
+    setupUpdateNotice();
     setupImmersiveSession();
   }
 

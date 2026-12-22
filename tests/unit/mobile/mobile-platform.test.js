@@ -155,6 +155,27 @@ describe("js/platform/mobile-ui.js", () => {
     expect(scrubUnits(300)).toBeGreaterThan(40);
   });
 
+  it("signale une version plus récente seulement si elle a un APK", () => {
+    const { findUpdate } = load({ platform: "mobile" });
+    const base = "https://github.com/Melancaliah/PoseChrono/releases/download/";
+    const release = (tag_name, ...names) => ({
+      tag_name,
+      assets: names.map((n) => ({ browser_download_url: n.startsWith("http") ? n : base + n })),
+    });
+    expect(findUpdate(release("1.10.0", "a.exe", "b.apk"), "1.9.3")).toEqual({
+      version: "1.10.0",
+      url: `${base}b.apk`,
+    });
+    expect(findUpdate(release("v1.3.0", "b.apk"), "1.2.0")?.version).toBe("1.3.0");
+    expect(findUpdate(release("1.3.0", "a.exe", "b.zip"), "1.2.0")).toBeNull();
+    expect(findUpdate(release("1.2.0", "b.apk"), "1.2.0")).toBeNull();
+    expect(findUpdate(release("1.1.9", "b.apk"), "1.2.0")).toBeNull();
+    expect(findUpdate(release("1.3.0", "https://exemple.test/b.apk"), "1.2.0")).toBeNull();
+    expect(findUpdate({ ...release("1.3.0", "b.apk"), prerelease: true }, "1.2.0")).toBeNull();
+    expect(findUpdate(release("1.3.0", "b.apk"), "")).toBeNull();
+    expect(findUpdate({ message: "rate limit" }, "1.2.0")).toBeNull();
+  });
+
   it("zoome autour du point touché, sans passer sous la taille d'origine", () => {
     const { zoomView } = load({ platform: "mobile" });
     const center = { x: 100, y: 200 };
