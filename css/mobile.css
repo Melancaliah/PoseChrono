@@ -73,8 +73,11 @@ html.pc-mobile select {
 
 /* Info-bulles (survol souris) et indications de raccourcis clavier. */
 html.pc-mobile #custom-tooltip,
-html.pc-mobile .tooltip-shortcut,
-html.pc-mobile .context-menu-item .shortcut {
+html.pc-mobile:not(.pc-mobile-keyboard) .tooltip-shortcut,
+html.pc-mobile:not(.pc-mobile-keyboard) .context-menu-item .shortcut,
+html.pc-mobile:not(.pc-mobile-keyboard) #video-config-header h3 span,
+html.pc-mobile:not(.pc-mobile-keyboard) #video-config-popup .config-divider,
+html.pc-mobile:not(.pc-mobile-keyboard) #video-config-popup .config-help {
   display: none !important;
 }
 
@@ -590,9 +593,178 @@ html.pc-mobile #drawing-screen .status-badge {
   font-size: 11px;
 }
 
-/* Commandes vidéo au-dessus de la barre de lecture. */
+/* Vidéo : une seule ligne au-dessus de la lecture (sortie de l'image par
+   mobile-ui.js). La vitesse se règle en touchant sa pastille. */
 html.pc-mobile #drawing-screen .video-controls-bar {
+  position: fixed;
+  z-index: 11;
+  right: calc(var(--mobile-safe-right) + 14px);
   bottom: calc(var(--mobile-safe-bottom) + 96px);
+  left: calc(var(--mobile-safe-left) + 14px);
+  flex-flow: row wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0 6px;
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 2px 8px;
+  border-radius: 24px;
+  background: rgba(24, 24, 27, 0.72);
+  opacity: 1;
+  visibility: visible;
+}
+
+html.pc-mobile #drawing-screen .video-controls-buttons,
+html.pc-mobile #drawing-screen .video-time-display {
+  display: contents;
+}
+
+html.pc-mobile #drawing-screen .video-control-btn {
+  order: 6;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: none;
+  transform: none;
+}
+
+html.pc-mobile #drawing-screen .video-control-btn:active {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+html.pc-mobile #drawing-screen .video-control-btn svg {
+  width: 22px;
+  height: 22px;
+}
+
+html.pc-mobile #drawing-screen #video-play-btn {
+  order: 1;
+}
+
+html.pc-mobile #drawing-screen #video-loop-btn {
+  color: rgba(255, 255, 255, 0.5);
+}
+
+html.pc-mobile #drawing-screen #video-loop-btn.active {
+  color: var(--color-primary-light, #9db0ff);
+}
+
+/* Certaines icônes ont une couleur fixe : suivre l'état du bouton. */
+html.pc-mobile #drawing-screen #video-loop-btn svg,
+html.pc-mobile #drawing-screen #video-loop-btn svg [fill]:not([fill="none"]) {
+  fill: currentColor;
+}
+
+html.pc-mobile #drawing-screen #video-slower-btn,
+html.pc-mobile #drawing-screen #video-faster-btn,
+html.pc-mobile #drawing-screen .video-time-separator {
+  display: none;
+}
+
+html.pc-mobile #drawing-screen #video-current-time,
+html.pc-mobile #drawing-screen #video-duration {
+  order: 2;
+  min-width: 34px;
+  color: rgba(255, 255, 255, 0.8);
+  font: 12px var(--font-family, sans-serif);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+html.pc-mobile #drawing-screen #video-duration {
+  order: 4;
+}
+
+html.pc-mobile #drawing-screen .video-timeline {
+  flex: 1 1 0;
+  order: 3;
+  height: 4px;
+  min-width: 80px;
+  margin: 0 6px;
+  touch-action: none;
+}
+
+/* Trait fin, mais zone de toucher haute. */
+html.pc-mobile #drawing-screen .video-timeline::before {
+  content: "";
+  position: absolute;
+  inset: -20px -8px;
+}
+
+html.pc-mobile #drawing-screen .video-timeline-handle {
+  opacity: 1;
+}
+
+html.pc-mobile #drawing-screen .video-speed-indicator {
+  display: flex;
+  order: 5;
+  align-items: center;
+  justify-content: center;
+  min-width: 48px;
+  min-height: 44px;
+  padding: 0 4px;
+  background: none;
+  font-size: 14px;
+}
+
+html.pc-mobile #drawing-screen:has(.sidebar.sidebar-hidden) .video-controls-bar {
+  opacity: 0;
+  visibility: hidden;
+}
+
+/* Liseré latéral prévu pour l'ordinateur : il déborde en plein écran. */
+html.pc-mobile #drawing-screen #current-video {
+  border: none;
+}
+
+/* Téléphone : barre de temps sur toute la largeur, boutons dessous. */
+@media (max-width: 599px) {
+  html.pc-mobile #drawing-screen .video-controls-bar {
+    gap: 0 2px;
+    padding-top: 14px;
+  }
+
+  html.pc-mobile #drawing-screen .video-control-btn {
+    width: 40px;
+  }
+
+  html.pc-mobile #drawing-screen .video-timeline {
+    flex-basis: calc(100% - 20px);
+    order: 0;
+  }
+
+  html.pc-mobile #drawing-screen #video-duration {
+    order: 2;
+    margin-right: auto;
+  }
+
+  /* Outils ouverts au même endroit. */
+  html.pc-mobile body.mobile-filters-open #drawing-screen .video-controls-bar {
+    bottom: calc(var(--mobile-safe-bottom) + 162px);
+  }
+}
+
+/* Tablette : outils toujours affichés, sur la ligne de lecture. */
+@media (min-width: 800px) {
+  html.pc-mobile-tablet #drawing-screen .transform-controls {
+    bottom: calc(var(--mobile-safe-bottom) + 26px);
+    left: calc(var(--mobile-safe-left) + 14px);
+    display: flex;
+    gap: 0;
+    padding: 2px;
+    transform: none;
+  }
+
+  html.pc-mobile-tablet #drawing-screen .transform-controls .control-btn-small {
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    padding: 10px;
+  }
+
+  html.pc-mobile-tablet #drawing-screen #mobile-filters-btn {
+    display: none;
+  }
 }
 
 /* ---------------------------------------------------------------
@@ -1334,6 +1506,42 @@ html.pc-mobile .pc-toast-action {
   background: rgba(102, 126, 234, 0.14);
 }
 
+/* Taille constante d'un dossier à l'autre : seule la liste change et défile. */
+html.pc-mobile .modal-content > .mobile-nas-body.is-browsing {
+  display: flex;
+  flex: 0 1 62dvh;
+  flex-direction: column;
+  height: 62dvh;
+}
+
+.is-browsing > .mobile-nas-list,
+.is-browsing > .mobile-nas-filters {
+  flex: 1;
+  min-height: 0;
+}
+
+.is-browsing > .mobile-nas-list {
+  overflow-y: auto;
+}
+
+.is-browsing > .mobile-nas-filters {
+  display: flex;
+  flex-direction: column;
+}
+
+.is-browsing > * {
+  flex-shrink: 0;
+}
+
+.mobile-nas-row {
+  flex-shrink: 0;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.mobile-nas-row.is-loading {
+  border-color: var(--color-primary);
+}
+
 .mobile-nas-link {
   align-self: flex-start;
   min-height: 44px;
@@ -1345,7 +1553,166 @@ html.pc-mobile .pc-toast-action {
   font-size: 14px;
 }
 
-.mobile-nas-report p {
-  padding: 4px 0;
+.mobile-nas-link.is-danger {
+  color: #ff9a8d;
+}
+
+.mobile-nas-name {
+  margin-bottom: 10px;
+  font-size: 18px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.mobile-nas-progress {
+  height: 6px;
+  margin: 10px 0 14px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.mobile-nas-progress > div {
+  width: 0;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--color-primary);
+  transition: width 0.25s ease;
+}
+
+.mobile-nas-progress.is-indeterminate > div {
+  width: 35%;
+  animation: mobile-nas-slide 1.2s ease-in-out infinite alternate;
+}
+
+@keyframes mobile-nas-slide {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(186%);
+  }
+}
+
+.mobile-nas-use {
+  width: 100%;
+  min-height: 48px;
+  margin: 14px 0 0;
+}
+
+.mobile-nas-use:disabled {
+  opacity: 0.45;
+}
+
+.mobile-nas-tabs {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.mobile-nas-tabs button {
+  flex: 1;
+  min-height: 42px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 10px;
+  background: transparent;
+  color: #b9b9c0;
+  font-size: 14px;
+}
+
+.mobile-nas-tabs button.is-active {
+  border-color: var(--color-primary);
+  background: rgba(102, 126, 234, 0.18);
+  color: #fff;
+}
+
+.mobile-nas-options {
+  flex: 1;
+  min-height: 0;
+  margin-top: 8px;
+  overflow-y: auto;
+}
+
+.mobile-nas-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 52px;
+  padding: 5px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
   font-size: 15px;
+}
+
+.mobile-nas-choice {
+  flex: 0 0 40px;
+  height: 40px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 10px;
+  background: transparent;
+  color: #8f8f96;
+  font-size: 18px;
+  line-height: 1;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.mobile-nas-choice.is-include[aria-pressed="true"] {
+  border-color: var(--color-primary);
+  background: var(--color-primary);
+  color: #fff;
+}
+
+.mobile-nas-choice.is-exclude[aria-pressed="true"] {
+  border-color: #ff9a8d;
+  background: rgba(255, 154, 141, 0.2);
+  color: #ff9a8d;
+}
+
+.mobile-nas-option.is-excluded span {
+  color: #8f8f96;
+  text-decoration: line-through;
+}
+
+.mobile-nas-tabs[hidden] {
+  display: none;
+}
+
+.mobile-nas-edit {
+  display: flex;
+  flex: 0 0 44px;
+  align-items: center;
+  justify-content: center;
+  height: 44px;
+  border: none;
+  background: none;
+  color: var(--color-primary-light, #9db0ff);
+}
+
+.mobile-nas-option span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.mobile-nas-option small {
+  color: #8f8f96;
+  font-size: 12.5px;
+}
+
+html.pc-mobile #current-image.is-unavailable {
+  visibility: hidden;
+}
+
+html.pc-mobile #start-btn.is-checking {
+  filter: saturate(0.4) brightness(0.8);
+}
+
+/* Pas de survol au doigt : la croix de suppression reste visible. */
+html.pc-mobile .desktop-source-item .desktop-source-remove-btn {
+  opacity: 1;
+  visibility: visible;
+}
+
+/* Tablette : fenêtre NAS à largeur de lecture. */
+#mobile-nas-modal .modal-content {
+  max-width: 580px;
 }

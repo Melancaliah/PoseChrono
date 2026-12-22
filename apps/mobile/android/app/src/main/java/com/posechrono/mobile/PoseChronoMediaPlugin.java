@@ -93,7 +93,7 @@ public class PoseChronoMediaPlugin extends Plugin {
     // ------------------------------------------------------------------
 
     private static final String IMAGE_PATH = "/_posechrono_image_";
-    private static final int MAX_IMAGE_SIDE = 4096;
+    static final int MAX_IMAGE_SIDE = 4096;
     private static final int MIN_IMAGE_SIDE = 64;
 
     @Override
@@ -106,6 +106,9 @@ public class PoseChronoMediaPlugin extends Plugin {
                         Uri url = request.getUrl();
                         if (IMAGE_PATH.equals(url.getPath()) && "localhost".equals(url.getHost())) {
                             return serveImage(url);
+                        }
+                        if (PoseChronoNasPlugin.MEDIA_PATH.equals(url.getPath()) && "localhost".equals(url.getHost())) {
+                            return ((PoseChronoNasPlugin) getBridge().getPlugin("PoseChronoNas").getInstance()).serve(request);
                         }
                         return super.shouldInterceptRequest(view, request);
                     }
@@ -159,19 +162,7 @@ public class PoseChronoMediaPlugin extends Plugin {
         if (mime != null && mime.startsWith("video/")) return decodeVideoFrame(uri, maxSide);
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            return ImageDecoder.decodeBitmap(
-                ImageDecoder.createSource(resolver, uri),
-                (decoder, info, source) -> {
-                    decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
-                    int width = info.getSize().getWidth();
-                    int height = info.getSize().getHeight();
-                    float scale = Math.min(1f, maxSide / (float) Math.max(width, height));
-                    decoder.setTargetSize(
-                        Math.max(1, Math.round(width * scale)),
-                        Math.max(1, Math.round(height * scale))
-                    );
-                }
-            );
+            return decode(ImageDecoder.createSource(resolver, uri), maxSide);
         }
 
         BitmapFactory.Options options = new BitmapFactory.Options();
@@ -192,19 +183,41 @@ public class PoseChronoMediaPlugin extends Plugin {
         MediaMetadataRetriever retriever = new MediaMetadataRetriever();
         try {
             retriever.setDataSource(getContext(), uri);
-            Bitmap frame = retriever.getFrameAtTime();
-            if (frame == null) return null;
-            float scale = Math.min(1f, maxSide / (float) Math.max(frame.getWidth(), frame.getHeight()));
-            if (scale >= 1f) return frame;
-            return Bitmap.createScaledBitmap(
-                frame,
-                Math.max(1, Math.round(frame.getWidth() * scale)),
-                Math.max(1, Math.round(frame.getHeight() * scale)),
-                true
-            );
+            return scaled(retriever.getFrameAtTime(), maxSide);
         } finally {
             retriever.release();
         }
+    }
+
+    static Bitmap scaled(Bitmap frame, int maxSide) {
+        if (frame == null) return null;
+        float scale = Math.min(1f, maxSide / (float) Math.max(frame.getWidth(), frame.getHeight()));
+        if (scale >= 1f) return frame;
+        return Bitmap.createScaledBitmap(
+            frame,
+            Math.max(1, Math.round(frame.getWidth() * scale)),
+            Math.max(1, Math.round(frame.getHeight() * scale)),
+            true
+        );
+    }
+
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.P)
+    private static Bitmap decode(ImageDecoder.Source source, int maxSide) throws IOException {
+        return ImageDecoder.decodeBitmap(source, (decoder, info, src) -> {
+            decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
+            int width = info.getSize().getWidth();
+            int height = info.getSize().getHeight();
+            float scale = Math.min(1f, maxSide / (float) Math.max(width, height));
+            decoder.setTargetSize(Math.max(1, Math.round(width * scale)), Math.max(1, Math.round(height * scale)));
+        });
+    }
+
+    /** Image déjà téléchargée depuis un NAS (voir PoseChronoNasPlugin). */
+    static synchronized Bitmap decodeFile(java.io.File file, int maxSide) throws IOException {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            return decode(ImageDecoder.createSource(file), maxSide);
+        }
+        return scaled(BitmapFactory.decodeFile(file.getPath()), maxSide);
     }
 
     // ------------------------------------------------------------------

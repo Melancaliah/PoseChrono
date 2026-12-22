@@ -204,14 +204,99 @@ describe("NAS (WebDAV)", () => {
     expect(normalizeNasUrl("")).toBe("");
   });
 
+  describe("index", () => {
+    const load = () => {
+      const win = { poseChronoMobile: { platform: "mobile" }, location: { href: "http://localhost/" }, URL };
+      win.window = win;
+      vm.runInContext(read("js/platform/mobile-nas-index.js"), vm.createContext(win));
+      return win.PoseChronoNasIndex;
+    };
+    const plain = (value) => JSON.parse(JSON.stringify(value));
+
+    it("lit les fiches Eagle : corbeille, formats, fiches abîmées", () => {
+      const { compactEagleItem } = load();
+      const raw = { id: "A", name: "Pose", ext: "JPG", size: 5, folders: ["f"], tags: ["t", 3] };
+      expect(plain(compactEagleItem(raw, "A", 9))).toEqual({
+        i: "A", m: 9, n: "Pose", e: "JPG", s: 5, f: ["f"], t: ["t"],
+      });
+      expect(plain(compactEagleItem({ ...raw, isDeleted: true }, "A", 9))).toEqual({ i: "A", m: 9, x: 1 });
+      expect(compactEagleItem({ ...raw, ext: "psd" }, "A", 9).x).toBe(1);
+      expect(compactEagleItem(null, "A", 9)).toBeNull();
+      expect(compactEagleItem(raw, "B", 9)).toBeNull();
+    });
+
+    it("ne relit que les fiches nouvelles ou modifiées", () => {
+      const { diffEagle } = load();
+      const items = [{ i: "A", m: 1 }, { i: "B", m: 1 }, { i: "C", m: 1 }];
+      const { kept, toRead } = diffEagle(items, { A: 1, B: 2, D: 1, all: 3 });
+      expect(kept.map((i) => i.i)).toEqual(["A"]);
+      expect(plain(toRead)).toEqual(["B", "D"]);
+    });
+
+    it("filtre par dossiers (sous-dossiers compris) et par tags, masque les dossiers protégés", () => {
+      const { readEagleFolders, selectItems, countFolders } = load();
+      const tree = readEagleFolders({
+        folders: [
+          { id: "p", name: "Poses", children: [{ id: "m", name: "Mains" }] },
+          { id: "s", name: "Privé", password: "x", children: [{ id: "s2", name: "Enfant" }] },
+        ],
+      });
+      const item = (i, f, t = []) => ({ i, m: 1, n: i, e: "jpg", f, t });
+      const index = {
+        kind: "eagle",
+        ...tree,
+        items: [item("1", ["p"]), item("2", ["m"], ["nu"]), item("3", []), item("4", ["s2"], ["nu"]), { i: "5", m: 1, x: 1 }],
+      };
+      const ids = (selection) => plain(selectItems(index, selection).map((i) => i.i));
+      expect(ids()).toEqual(["1", "2", "3"]);
+      expect(ids({ folders: ["p"] })).toEqual(["1", "2"]);
+      expect(ids({ folders: ["m"] })).toEqual(["2"]);
+      expect(ids({ tags: ["nu"] })).toEqual(["2"]);
+      expect(ids({ folders: ["p"], tags: ["autre"] })).toEqual([]);
+      expect(ids({ excludedFolders: ["p"] })).toEqual(["3"]);
+      expect(ids({ excludedTags: ["nu"] })).toEqual(["1", "3"]);
+      expect(ids({ folders: ["p"], excludedFolders: ["m"] })).toEqual(["1"]);
+      expect(countFolders(tree.folders, selectItems(index)).get("p")).toBe(2);
+    });
+
+    it("propose les sous-dossiers d'un dossier ordinaire", () => {
+      const { getFolders, selectItems } = load();
+      const index = { kind: "folder", items: [{ p: "a.jpg" }, { p: "x/b.jpg" }, { p: "x/y/c.jpg" }] };
+      expect(plain(getFolders(index))).toEqual([
+        { id: "x", name: "x", children: [{ id: "x/y", name: "y", children: [] }] },
+      ]);
+      const paths = (selection) => plain(selectItems(index, selection).map((i) => i.p));
+      expect(paths({ folders: ["x"], excludedFolders: ["x/y"] })).toEqual(["x/b.jpg"]);
+      expect(paths({ excludedFolders: ["x"] })).toEqual(["a.jpg"]);
+    });
+
+    it("construit les adresses d'images", () => {
+      const { toMediaItem, describe: describeSource } = load();
+      const eagle = describeSource("eagle", "a b/Modèles #1.library");
+      expect(eagle.name).toBe("Modèles #1");
+      const item = toMediaItem(eagle, { i: "ID1", m: 7, n: "50% & é", e: "HEIC", s: 3, f: [], t: [] });
+      const url = new URL(item.filePath);
+      expect(url.pathname).toBe("/_posechrono_nas_");
+      expect(url.searchParams.get("path")).toBe("a b/Modèles #1.library/images/ID1.info/50% & é.HEIC");
+      expect(item.ext).toBe("jpg");
+      expect(new URL(item.thumbnailURL).searchParams.get("size")).toBe("512");
+      const folder = toMediaItem(describeSource("folder", "photos"), { p: "été/x.y.jpeg", s: 1 });
+      expect([folder.name, folder.ext]).toEqual(["x.y", "jpg"]);
+      expect(folder.id).not.toBe(item.id);
+    });
+  });
+
   it("ne sait que lister et lire : aucune requête d'écriture", () => {
     const java = read("apps/mobile/native/android/PoseChronoNasPlugin.java");
     const code = java.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
     const verbs = [...code.matchAll(/\.method\(\s*"([A-Z]+)"/g)].map((m) => m[1]);
-    expect(verbs).toEqual(["PROPFIND"]);
-    expect(code).not.toMatch(/\.(put|post|patch|delete)\(\s*(RequestBody|body|\))/);
+    expect(verbs.length).toBeGreaterThan(0);
+    expect(verbs.every((verb) => verb === "PROPFIND")).toBe(true);
+    // (file.delete() ne concerne que le cache de l'appareil.)
+    expect(code).not.toMatch(/\.(put|post|patch|delete)\(\s*(RequestBody|body)/);
+    expect(code).not.toMatch(/(builder|request\([^)]*\)|Builder\(\))\s*\.(put|post|patch|delete)\(/);
     expect(code).not.toMatch(/"(PUT|POST|PATCH|DELETE|MOVE|COPY|MKCOL|PROPPATCH|LOCK)"/);
-    expect(code).not.toMatch(/HttpURLConnection|java\.net\.Socket\b/);
+    expect(code).not.toMatch(/HttpURLConnection|getOutputStream/);
   });
 
   it("n'écrit pas les appels natifs (donc le mot de passe) dans le journal", () => {

@@ -20685,6 +20685,7 @@ function updateMediaElement(media, shouldAnimateFlip = false) {
     };
 
     currentVideo.onerror = () => {
+      if (isMobileAppRuntime() && window.PoseChronoMobileNas?.handleImageError(media)) return;
       console.warn("[Plugin] Vidéo manquante/corrompue, passage à la suivante:", media.filePath);
       state.consecutiveSkipCount = (state.consecutiveSkipCount || 0) + 1;
       if (state.consecutiveSkipCount < state.images.length) {
@@ -20746,6 +20747,8 @@ function updateMediaElement(media, shouldAnimateFlip = false) {
     };
 
     currentImage.onerror = () => {
+      // Mobile : NAS injoignable, on s'arrête au lieu de sauter toutes les images.
+      if (isMobileAppRuntime() && window.PoseChronoMobileNas?.handleImageError(media)) return;
       console.warn("[Plugin] Image/GIF manquant(e)/corrompu(e), passage à la suivante:", media.filePath);
       state.consecutiveSkipCount = (state.consecutiveSkipCount || 0) + 1;
       if (state.consecutiveSkipCount < state.images.length) {
@@ -25359,7 +25362,7 @@ function showSpeedPopup(e) {
 
   popup.innerHTML = `
     <div class="speed-popup-header">
-      <span class="speed-popup-title">Vitesse</span>
+      <span class="speed-popup-title">${i18next.t("video.speed")}</span>
       <span class="speed-popup-value" id="speed-popup-value">${state.videoPlaybackRate}x</span>
     </div>
     <div class="speed-slider-container">
@@ -25543,7 +25546,7 @@ function showVideoConfig() {
 
   popup.innerHTML = `
     <div id="video-config-header">
-      <h3>Configuration Vidéo <span style="color: #888; font-size: 11px; font-weight: normal; margin-left: 8px;">Shift+V</span></h3>
+      <h3>${i18next.t("video.config")} <span style="color: #888; font-size: 11px; font-weight: normal; margin-left: 8px;">Shift+V</span></h3>
     </div>
     <div class="config-body">
 
@@ -25551,7 +25554,7 @@ function showVideoConfig() {
 
       <div class="config-section">
         <label class="config-section-header">
-          <span>Vitesse de lecture</span>
+          <span>${i18next.t("video.speed")}</span>
           <span id="video-speed-value" class="config-value">${state.videoPlaybackRate}x</span>
         </label>
         <div class="speed-slider-container" style="margin: 8px 0;">
@@ -25572,7 +25575,7 @@ function showVideoConfig() {
 
       <div class="config-section">
         <label class="config-section-header">
-          <span>FPS (frame-by-frame)</span>
+          <span>${i18next.t("video.fps")}</span>
           <span id="video-fps-value" class="config-value">${state.videoFPS} fps</span>
         </label>
         <div class="fps-buttons">
@@ -25583,13 +25586,13 @@ function showVideoConfig() {
       <div class="config-divider"></div>
 
       <div class="config-help">
-        <p><strong>Raccourcis :</strong></p>
+        <p><strong>${i18next.t("video.shortcuts")}</strong></p>
         <ul>
-          <li>Ralentir ou accélérer : <kbd>-</kbd>/ <kbd>+</kbd></li>
-          <li>Frame précédente/suivante : <kbd>'</kbd>/ <kbd>(</kbd> ou <kbd>PageDown</kbd>/ <kbd>PageUp</kbd></li>
-          <li> Lecture ou pause de la vidéo : <kbd>Shift</kbd><kbd>Espace</kbd></li>
-          <li>Lire en boucle : <kbd>L</kbd></li>
-          <li>Défilement manuel précis : <kbd>Shift</kbd><kbd>Cliquer glisser</kbd></li>
+          <li>${i18next.t("video.slower")} / ${i18next.t("video.faster")} : <kbd>-</kbd>/ <kbd>+</kbd></li>
+          <li>${i18next.t("video.prevFrame")} / ${i18next.t("video.nextFrame")} : <kbd>'</kbd>/ <kbd>(</kbd> · <kbd>PageDown</kbd>/ <kbd>PageUp</kbd></li>
+          <li>${i18next.t("video.playPauseVideo")} : <kbd>Shift</kbd><kbd>${i18next.t("video.keySpace")}</kbd></li>
+          <li>${i18next.t("video.loop")} : <kbd>L</kbd></li>
+          <li>${i18next.t("video.preciseScrub")} : <kbd>Shift</kbd><kbd>${i18next.t("video.clickDrag")}</kbd></li>
         </ul>
       </div>
 

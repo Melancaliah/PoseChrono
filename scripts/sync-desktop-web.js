@@ -54,6 +54,7 @@ const EXCLUDED_SOURCE_DIRS = ["js/shared", "js/draw"];
 const EXCLUDED_SOURCE_FILES = new Set([
   "js/platform/mobile-adapter.js",
   "js/platform/mobile-ui.js",
+  "js/platform/mobile-nas-index.js",
   "js/platform/mobile-nas.js",
   "css/mobile.css",
 ]);

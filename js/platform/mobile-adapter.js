@@ -537,7 +537,8 @@
     const folders = sources.folders
       .filter((f) => !folderFilter || folderFilter.has(toFolderId(f.uri)))
       .map((f) => f.uri);
-    return [...folders, "|", ...sources.files.map((f) => f.uri)].join("\n");
+    const nasRevision = globalObj.PoseChronoNasIndex?.getRevision() || 0;
+    return [...folders, "|", ...sources.files.map((f) => f.uri), `nas${nasRevision}`].join("\n");
   }
 
   async function listFolderEntries(folder) {
@@ -607,6 +608,9 @@
       );
     }
 
+    // Images d'un NAS (js/platform/mobile-nas-index.js), déjà triées.
+    const nasItems = (await globalObj.PoseChronoNasIndex?.getMediaItems(folderIds)) || [];
+
     if (unreadable.length && !unreadableWarned) {
       unreadableWarned = true;
       notifyToast(
@@ -626,6 +630,7 @@
 
     const byId = new Map();
     for (const item of items) byId.set(item.id, item);
+    for (const item of nasItems) byId.set(item.id, item);
     const unique = [...byId.values()];
     scanCache = { key, items: unique, byId };
     return unique;
@@ -774,11 +779,15 @@
     notifyToast("error", t("mobile.pickerError", "Unable to open the file picker."));
   }
 
+  const nasSources = () => globalObj.PoseChronoNasIndex?.listSources() || [];
+  const allFolders = () => [...sources.folders.map(folderRecord), ...nasSources()];
+  const hasSources = () =>
+    sources.folders.length + sources.files.length + nasSources().length > 0;
+
   const folderApi = {
-    getSelected: async () => sources.folders.map(folderRecord),
-    getAll: async () => sources.folders.map(folderRecord),
-    getById: async (id) =>
-      sources.folders.map(folderRecord).find((f) => f.id === id) || null,
+    getSelected: async () => allFolders(),
+    getAll: async () => allFolders(),
+    getById: async (id) => allFolders().find((f) => f.id === id) || null,
     create: async () => null,
     browseAndAdd: async () => {
       let picked = null;
@@ -795,9 +804,14 @@
       }
       invalidateScanCache();
       unreadableWarned = false;
-      return sources.folders.map(folderRecord);
+      return allFolders();
     },
     removeFolder: async (id) => {
+      if (nasSources().some((s) => s.id === id)) {
+        await globalObj.PoseChronoNasIndex.removeSource(id);
+        invalidateScanCache();
+        return allFolders();
+      }
       const removed = sources.folders.filter((f) => toFolderId(f.uri) === id);
       sources.folders = sources.folders.filter((f) => toFolderId(f.uri) !== id);
       saveSources();
@@ -806,7 +820,7 @@
         else revokePreviewFolder(folder.uri);
       }
       invalidateScanCache();
-      return sources.folders.map(folderRecord);
+      return allFolders();
     },
   };
 
@@ -846,11 +860,11 @@
 
   const itemApi = {
     getSelected: async () => {
-      if (!sources.folders.length && !sources.files.length) return [];
+      if (!hasSources()) return [];
       return scanItems(null);
     },
     get: async (query) => {
-      if (!sources.folders.length && !sources.files.length) return [];
+      if (!hasSources()) return [];
       const folderIds =
         query && Array.isArray(query.folders) ? query.folders : null;
       return scanItems(folderIds);

@@ -307,6 +307,59 @@
     return { reset };
   }
 
+  /**
+   * Commandes vidéo hors de l'image (sinon le zoom à deux doigts les agrandit),
+   * et barre de temps à glisser au doigt.
+   */
+  function setupVideoControls() {
+    const bar = doc.getElementById("video-controls-bar");
+    const timeline = doc.getElementById("video-timeline");
+    const video = doc.getElementById("current-video");
+    if (!bar || !timeline || !video) return;
+    doc.getElementById("drawing-screen")?.appendChild(bar);
+
+    let wanted = null;
+    const seek = (event) => {
+      const rect = timeline.getBoundingClientRect();
+      const ratio = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
+      if (!Number.isFinite(video.duration)) return;
+      wanted = ratio * video.duration;
+      // Une seule recherche à la fois : utile quand la vidéo vient d'un NAS.
+      if (!video.seeking) video.currentTime = wanted;
+    };
+    video.addEventListener("seeked", () => {
+      if (wanted !== null && Math.abs(wanted - video.currentTime) > 0.05) video.currentTime = wanted;
+      wanted = null;
+    });
+    timeline.addEventListener("pointerdown", (event) => {
+      timeline.setPointerCapture(event.pointerId);
+      seek(event);
+    });
+    timeline.addEventListener("pointermove", (event) => {
+      if (timeline.hasPointerCapture(event.pointerId)) seek(event);
+    });
+
+    // Au doigt, la bulle de vitesse n'a pas de « sortie de souris » pour se fermer.
+    doc.addEventListener("pointerdown", (event) => {
+      if (!event.target?.closest?.("#speed-popup, .video-speed-indicator")) {
+        doc.getElementById("speed-popup")?.remove();
+      }
+    });
+  }
+
+  /**
+   * Clavier physique (Bluetooth, étui) : les raccourcis ne s'affichent qu'à
+   * partir de son utilisation. Le clavier à l'écran n'envoie pas de code.
+   */
+  function setupKeyboardDetection() {
+    const onKey = (event) => {
+      if (!event.isTrusted || !/^(Key|Digit|Arrow|Shift|Control|Alt|Space|Tab|Escape|F\d)/.test(event.code)) return;
+      doc.documentElement.classList.add("pc-mobile-keyboard");
+      doc.removeEventListener("keydown", onKey, true);
+    };
+    doc.addEventListener("keydown", onKey, true);
+  }
+
   function setupImageGestures() {
     const imageZone = doc.querySelector("#drawing-screen .image-container");
     if (imageZone) {
@@ -849,6 +902,8 @@
     moveTitlebarButtonsIntoCard();
     setupHistoryScroll();
     createFiltersButton();
+    setupKeyboardDetection();
+    setupVideoControls();
     setupImageGestures();
     setupGuideDragging();
     setupFloatingWindows();
