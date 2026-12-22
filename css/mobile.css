@@ -1389,41 +1389,42 @@ html.pc-mobile-phone .global-settings-mode-toggle .search-toggle-btn {
    boutons (effacer à gauche, détails à droite) sur leur propre ligne
    --------------------------------------------------------------- */
 
-html.pc-mobile-phone .timeline-footer {
+html.pc-mobile .timeline-footer {
   position: relative;
+  flex-direction: column;
   align-items: stretch;
   gap: 18px;
   padding-bottom: 48px;
 }
 
-html.pc-mobile-phone .timeline-legend {
+html.pc-mobile .timeline-legend {
   flex-wrap: wrap;
   justify-content: center;
   gap: 8px 10px;
 }
 
-html.pc-mobile-phone .timeline-legend .legend-label {
+html.pc-mobile .timeline-legend .legend-label {
   flex: 0 0 100%;
   text-align: center;
 }
 
-html.pc-mobile-phone .timeline-legend .legend-text {
+html.pc-mobile .timeline-legend .legend-text {
   font-size: 10px;
 }
 
-html.pc-mobile-phone .timeline-totals {
+html.pc-mobile .timeline-totals {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
 }
 
-html.pc-mobile-phone .timeline-stat {
+html.pc-mobile .timeline-stat {
   align-items: center;
   gap: 4px;
   text-align: center;
 }
 
-html.pc-mobile-phone .timeline-stat .stat-value {
+html.pc-mobile .timeline-stat .stat-value {
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1431,43 +1432,72 @@ html.pc-mobile-phone .timeline-stat .stat-value {
   white-space: nowrap;
 }
 
-html.pc-mobile-phone .timeline-stat .stat-label {
+html.pc-mobile .timeline-stat .stat-label {
   font-size: 10.5px;
   line-height: 1.3;
   letter-spacing: 0;
 }
 
-html.pc-mobile-phone .timeline-reset-btn,
-html.pc-mobile-phone .timeline-extra-stats-wrapper {
+html.pc-mobile .timeline-reset-btn,
+html.pc-mobile .timeline-extra-stats-wrapper {
   position: absolute;
   bottom: -6px;
 }
 
-html.pc-mobile-phone .timeline-reset-btn {
+html.pc-mobile .timeline-reset-btn {
   left: -8px;
   width: var(--mobile-touch-target);
   height: var(--mobile-touch-target);
   opacity: 0.6;
 }
 
-html.pc-mobile-phone .timeline-reset-btn .reset-icon {
+html.pc-mobile .timeline-reset-btn .reset-icon {
   width: 18px;
   height: 18px;
 }
 
-html.pc-mobile-phone .timeline-extra-stats-wrapper {
+html.pc-mobile .timeline-extra-stats-wrapper {
   right: -8px;
 }
 
-html.pc-mobile-phone .timeline-extra-stats-btn {
+html.pc-mobile .timeline-extra-stats-btn {
   width: var(--mobile-touch-target);
   height: var(--mobile-touch-target);
   color: rgba(255, 255, 255, 0.6);
 }
 
-html.pc-mobile-phone .timeline-extra-stats-btn svg {
+html.pc-mobile .timeline-extra-stats-btn svg {
   width: 20px;
   height: 20px;
+}
+
+/* Le contour du jour actuel (3 px) dépasse des cases : sans cette marge, le
+   cadre qui défile le coupe. */
+html.pc-mobile .timeline-heatmap-container {
+  margin: -5px;
+  padding: 5px 5px 8px;
+}
+
+html.pc-mobile .week-day-header {
+  gap: 8px;
+}
+
+/* Au doigt, le survol reste collé après un appui. */
+html.pc-mobile .heatmap-cell:hover,
+html.pc-mobile .heatmap-cell.month-cell:hover:not(.empty),
+html.pc-mobile .heatmap-cell.week-cell:hover {
+  transform: none;
+}
+
+/* Thème au logo : le chrono suit le bord droit du bouton, quelle que soit sa
+   largeur (position fixe prévue pour l'ordinateur). */
+html.pc-mobile[data-theme="violet-logo"] .start-btn::before {
+  top: 50%;
+  right: 14px;
+  left: auto;
+  width: 72px;
+  height: 76px;
+  translate: 0 -50%;
 }
 
 /* ---------------------------------------------------------------
