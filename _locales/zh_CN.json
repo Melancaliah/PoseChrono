@@ -965,6 +965,27 @@
     "gesturePinch": "双指张开或双击可放大",
     "gestureTap": "轻点图片可隐藏或显示控件",
     "gestureOk": "知道了",
-    "gestureHold": "长按图片或带圆点的按钮可查看更多选项"
+    "gestureHold": "长按图片或带圆点的按钮可查看更多选项",
+    "nasTitle": "NAS",
+    "nasAddress": "NAS 地址",
+    "nasAddressHint": "名称或 IP 地址。除非另行指定，否则使用 WebDAV 端口 5005。",
+    "nasUsername": "用户名",
+    "nasPassword": "密码",
+    "nasPrivacy": "仅加密保存在本设备上。只读访问。",
+    "nasConnect": "连接",
+    "nasConnecting": "正在连接…",
+    "nasLoading": "正在加载…",
+    "nasChoose": "打开包含 Eagle 资源库的文件夹，然后选择一个。",
+    "nasEmpty": "此处没有文件夹。",
+    "nasChange": "更换 NAS 或账户",
+    "nasErrorInvalid": "请检查地址和用户名。",
+    "nasErrorAuth": "用户名或密码错误。",
+    "nasErrorUnreachable": "无法连接 NAS。请检查地址、Wi-Fi 或 VPN。",
+    "nasErrorNotWebdav": "此地址的 WebDAV 没有响应。请检查 NAS 上是否已启用及其端口。",
+    "nasErrorForbidden": "此账户无权打开该文件夹。",
+    "nasErrorInsecure": "此地址位于互联网上：请使用 https:// 保护密码。",
+    "nasErrorCertificate": "无法识别 NAS 的证书。在家庭网络或 VPN 中请使用 http 地址。",
+    "nasErrorOther": "NAS 响应异常。请重试。",
+    "localNetworkDenied": "Android 阻止了对本地网络的访问。请在应用权限中允许。"
   }
 }

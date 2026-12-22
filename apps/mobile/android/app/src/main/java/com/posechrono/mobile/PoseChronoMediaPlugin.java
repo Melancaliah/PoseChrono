@@ -21,11 +21,14 @@ import androidx.activity.result.ActivityResult;
 import com.getcapacitor.BridgeWebViewClient;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
+import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.Permission;
+import com.getcapacitor.annotation.PermissionCallback;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -54,8 +57,18 @@ import java.util.Locale;
  * Source de référence : apps/mobile/native/android/ (copiée dans le projet
  * Android par apps/mobile/scripts/setup-android.js).
  */
-@CapacitorPlugin(name = "PoseChronoMedia")
+@CapacitorPlugin(
+    name = "PoseChronoMedia",
+    permissions = @Permission(
+        alias = PoseChronoMediaPlugin.LOCAL_NETWORK,
+        strings = { "android.permission.ACCESS_LOCAL_NETWORK" }
+    )
+)
 public class PoseChronoMediaPlugin extends Plugin {
+
+    static final String LOCAL_NETWORK = "localNetwork";
+    /** Android 17 : première version qui exige l'autorisation. */
+    private static final int LOCAL_NETWORK_SDK = 37;
 
     /** Garde-fous pour les très gros dossiers. */
     private static final int MAX_FILES = 20000;
@@ -425,6 +438,39 @@ public class PoseChronoMediaPlugin extends Plugin {
             }
             call.resolve();
         });
+    }
+
+    // ------------------------------------------------------------------
+    // Réseau local (NAS, synchro avec un ordinateur)
+    // ------------------------------------------------------------------
+
+    /** { granted }. Avec request = true, affiche la demande d'Android si besoin. */
+    @PluginMethod
+    public void localNetworkAccess(PluginCall call) {
+        boolean ask = Boolean.TRUE.equals(call.getBoolean("request", false));
+        if (ask && !hasLocalNetworkAccess()) {
+            requestPermissionForAlias(LOCAL_NETWORK, call, "onLocalNetworkAnswer");
+            return;
+        }
+        resolveLocalNetworkAccess(call);
+    }
+
+    @PermissionCallback
+    private void onLocalNetworkAnswer(PluginCall call) {
+        resolveLocalNetworkAccess(call);
+    }
+
+    private boolean hasLocalNetworkAccess() {
+        return (
+            Build.VERSION.SDK_INT < LOCAL_NETWORK_SDK ||
+            getPermissionState(LOCAL_NETWORK) == PermissionState.GRANTED
+        );
+    }
+
+    private void resolveLocalNetworkAccess(PluginCall call) {
+        JSObject ret = new JSObject();
+        ret.put("granted", hasLocalNetworkAccess());
+        call.resolve(ret);
     }
 
     // ------------------------------------------------------------------

@@ -122,7 +122,7 @@ function transformIndexHtml(html, localesId = "") {
   }
   out = out.replace(
     pluginTag,
-    `${pluginTag}\n    <script src="js/platform/mobile-ui.js"></script>`,
+    `${pluginTag}\n    <script src="js/platform/mobile-ui.js"></script>\n    <script src="js/platform/mobile-nas.js"></script>`,
   );
 
   const viewportRe = /(<meta\s+name="viewport"\s+content=")([^"]*)(")/;
@@ -255,6 +255,7 @@ async function main() {
   for (const required of [
     "js/platform/mobile-adapter.js",
     "js/platform/mobile-ui.js",
+    "js/platform/mobile-nas.js",
     "css/mobile.css",
   ]) {
     if (!(await exists(path.join(MOBILE_WEB_DIR, required)))) {

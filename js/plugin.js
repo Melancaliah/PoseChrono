@@ -23269,6 +23269,8 @@ function renderDesktopFolderSources(folders, perFolderStats, individualFiles) {
         '<svg xmlns="http://www.w3.org/2000/svg" height="16px" viewBox="0 -960 960 960" width="16px" fill="currentColor"><path d="M160-160q-33 0-56.5-23.5T80-240v-480q0-33 23.5-56.5T160-800h240l80 80h320q33 0 56.5 23.5T880-640v400q0 33-23.5 56.5T800-160H160Z"/></svg>';
       const fileSvg =
         '<svg xmlns="http://www.w3.org/2000/svg" height="16px" viewBox="0 -960 960 960" width="16px" fill="currentColor"><path d="M360-460h240v-60H360v60Zm0-120h240v-60H360v60ZM260-200q-24.75 0-42.37-17.63Q200-235.25 200-260v-440q0-24.75 17.63-42.38Q235.25-760 260-760h280l220 220v280q0 24.75-17.63 42.37Q724.75-200 700-200H260Zm260-440v-60H260v440h440v-280H580v-100H260Zm-260 0v60-60 440-440Z"/></svg>';
+      const nasSvg =
+        '<svg xmlns="http://www.w3.org/2000/svg" height="16px" viewBox="0 0 24 24" width="16px" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 4h16v7H4zM4 13h16v7H4zM7.5 7.5h.01M7.5 16.5h.01" stroke-linecap="round"/></svg>';
       buildContextMenu(
         "desktop-sources-add-menu",
         [
@@ -23288,6 +23290,15 @@ function renderDesktopFolderSources(folders, perFolderStats, individualFiles) {
             icon: fileSvg,
             onClick: () => selectDesktopMediaFiles(),
           },
+          ...(isMobileAppRuntime() && window.PoseChronoMobileNas?.isAvailable()
+            ? [
+                {
+                  text: i18next.t("mobile.nasTitle", { defaultValue: "NAS" }),
+                  icon: nasSvg,
+                  onClick: () => window.PoseChronoMobileNas.open(),
+                },
+              ]
+            : []),
         ],
         rect.left,
         rect.bottom + 4,

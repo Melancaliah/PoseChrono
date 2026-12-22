@@ -188,6 +188,44 @@ describe("js/platform/mobile-ui.js", () => {
   });
 });
 
+describe("NAS (WebDAV)", () => {
+  const read = (rel) => readFileSync(resolve(ROOT, rel), "utf8");
+
+  it("complète l'adresse saisie", () => {
+    const win = { poseChronoMobile: { platform: "mobile" }, document: {}, URL };
+    win.window = win;
+    vm.runInContext(read("js/platform/mobile-nas.js"), vm.createContext(win));
+    const { normalizeNasUrl } = win.PoseChronoMobileNas;
+    expect(normalizeNasUrl(" mon-nas ")).toBe("http://mon-nas:5005/");
+    expect(normalizeNasUrl("192.0.2.10:8080")).toBe("http://192.0.2.10:8080/");
+    expect(normalizeNasUrl("https://nas.test:5006/dav")).toBe("https://nas.test:5006/dav");
+    expect(normalizeNasUrl("http://moi:secret@nas.test/")).toBe("http://nas.test/");
+    expect(normalizeNasUrl("ftp://nas.test")).toBe("");
+    expect(normalizeNasUrl("")).toBe("");
+  });
+
+  it("ne sait que lister et lire : aucune requête d'écriture", () => {
+    const java = read("apps/mobile/native/android/PoseChronoNasPlugin.java");
+    const code = java.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
+    const verbs = [...code.matchAll(/\.method\(\s*"([A-Z]+)"/g)].map((m) => m[1]);
+    expect(verbs).toEqual(["PROPFIND"]);
+    expect(code).not.toMatch(/\.(put|post|patch|delete)\(\s*(RequestBody|body|\))/);
+    expect(code).not.toMatch(/"(PUT|POST|PATCH|DELETE|MOVE|COPY|MKCOL|PROPPATCH|LOCK)"/);
+    expect(code).not.toMatch(/HttpURLConnection|java\.net\.Socket\b/);
+  });
+
+  it("n'écrit pas les appels natifs (donc le mot de passe) dans le journal", () => {
+    expect(JSON.parse(read("apps/mobile/capacitor.config.json")).loggingBehavior).toBe("none");
+  });
+
+  it("garde les accès au NAS hors des sauvegardes Android", () => {
+    const res = "apps/mobile/android/app/src/main/";
+    expect(read(`${res}AndroidManifest.xml`)).toContain("@xml/data_extraction_rules");
+    const rules = read(`${res}res/xml/data_extraction_rules.xml`);
+    expect(rules.match(/posechrono_nas\.xml/g)).toHaveLength(2);
+  });
+});
+
 describe("js/platform/mobile-adapter.js", () => {
   it("ne fait rien hors de la version mobile", () => {
     const { win } = loadAdapter({ marked: false });

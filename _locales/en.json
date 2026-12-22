@@ -965,6 +965,27 @@
     "gesturePinch": "Pinch or double-tap to zoom",
     "gestureTap": "Tap the image to hide or show the controls",
     "gestureOk": "Got it",
-    "gestureHold": "Hold the image, or a button marked with a dot, for more options"
+    "gestureHold": "Hold the image, or a button marked with a dot, for more options",
+    "nasTitle": "NAS",
+    "nasAddress": "NAS address",
+    "nasAddressHint": "Name or IP address. Default WebDAV port: 5005.",
+    "nasUsername": "Username",
+    "nasPassword": "Password",
+    "nasPrivacy": "Encrypted and kept on this device only. Read-only access.",
+    "nasConnect": "Connect",
+    "nasConnecting": "Connecting…",
+    "nasLoading": "Loading…",
+    "nasChoose": "Open the folder that contains the Eagle libraries.",
+    "nasEmpty": "No folder here.",
+    "nasChange": "Change NAS or account",
+    "nasErrorInvalid": "Check the address and the username.",
+    "nasErrorAuth": "Wrong username or password.",
+    "nasErrorUnreachable": "NAS unreachable. Check the address, the Wi-Fi or your VPN.",
+    "nasErrorNotWebdav": "WebDAV does not respond at this address. Check that it is enabled on the NAS, and its port.",
+    "nasErrorForbidden": "This account cannot open this folder.",
+    "nasErrorInsecure": "This address is on the Internet: use https:// to protect your password.",
+    "nasErrorCertificate": "The NAS certificate is not recognized. On a home network or VPN, use the http address.",
+    "nasErrorOther": "The NAS did not answer correctly. Try again.",
+    "localNetworkDenied": "Android blocks access to the local network. Allow it in the app permissions."
   }
 }

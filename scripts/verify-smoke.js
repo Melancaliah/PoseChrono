@@ -11,6 +11,7 @@ const SYNTAX_FILES = [
   "js/platform/eagle-adapter.js",
   "js/platform/mobile-adapter.js",
   "js/platform/mobile-ui.js",
+  "js/platform/mobile-nas.js",
   "js/timeline.js",
   "js/plugin.js",
 ];

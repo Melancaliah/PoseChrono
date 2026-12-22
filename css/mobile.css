@@ -1264,3 +1264,88 @@ html.pc-mobile .pc-toast-action {
   padding: 0 14px;
   font-size: 14px;
 }
+
+/* ---------------------------------------------------------------
+   Mon NAS
+   --------------------------------------------------------------- */
+
+.mobile-nas-form,
+.mobile-nas-form label,
+.mobile-nas-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.mobile-nas-form {
+  gap: 16px;
+}
+
+.mobile-nas-form label {
+  gap: 6px;
+  font-size: 14px;
+}
+
+.mobile-nas-form small,
+.mobile-nas-help {
+  color: #8f8f96;
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.mobile-nas-help {
+  margin-bottom: 12px;
+}
+
+.mobile-nas-status {
+  min-height: 1.4em;
+  color: #b9b9c0;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.mobile-nas-status.is-error {
+  color: #ff9a8d;
+}
+
+.mobile-nas-list {
+  gap: 6px;
+}
+
+.mobile-nas-row {
+  min-height: 48px;
+  padding: 10px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  color: #e8e8ec;
+  font-size: 15px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.mobile-nas-row.is-parent {
+  border-color: transparent;
+  background: transparent;
+  color: #a9a9b2;
+}
+
+.mobile-nas-row.is-library {
+  border-color: var(--color-primary);
+  background: rgba(102, 126, 234, 0.14);
+}
+
+.mobile-nas-link {
+  align-self: flex-start;
+  min-height: 44px;
+  margin-top: 10px;
+  padding: 0 4px;
+  border: none;
+  background: none;
+  color: var(--color-primary-light, #9db0ff);
+  font-size: 14px;
+}
+
+.mobile-nas-report p {
+  padding: 4px 0;
+  font-size: 15px;
+}

@@ -2,6 +2,7 @@
   "appId": "com.posechrono.mobile",
   "appName": "PoseChrono",
   "webDir": "www",
+  "loggingBehavior": "none",
   "backgroundColor": "#161617",
   "server": {
     "androidScheme": "http",

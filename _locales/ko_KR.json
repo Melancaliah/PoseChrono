@@ -965,6 +965,27 @@
     "gesturePinch": "두 손가락을 벌리거나 두 번 탭하여 확대",
     "gestureTap": "이미지를 탭하여 컨트롤 숨기기 또는 표시",
     "gestureOk": "확인",
-    "gestureHold": "이미지나 점이 표시된 버튼을 길게 누르면 더 많은 옵션이 표시됩니다"
+    "gestureHold": "이미지나 점이 표시된 버튼을 길게 누르면 더 많은 옵션이 표시됩니다",
+    "nasTitle": "NAS",
+    "nasAddress": "NAS 주소",
+    "nasAddressHint": "이름 또는 IP 주소. 다른 포트를 지정하지 않으면 WebDAV 포트 5005를 사용합니다.",
+    "nasUsername": "사용자 이름",
+    "nasPassword": "비밀번호",
+    "nasPrivacy": "이 기기에만 암호화되어 저장됩니다. 읽기 전용.",
+    "nasConnect": "연결",
+    "nasConnecting": "연결 중…",
+    "nasLoading": "불러오는 중…",
+    "nasChoose": "Eagle 라이브러리가 있는 폴더를 열고 하나를 선택하세요.",
+    "nasEmpty": "폴더가 없습니다.",
+    "nasChange": "NAS 또는 계정 변경",
+    "nasErrorInvalid": "주소와 사용자 이름을 확인하세요.",
+    "nasErrorAuth": "사용자 이름 또는 비밀번호가 올바르지 않습니다.",
+    "nasErrorUnreachable": "NAS에 연결할 수 없습니다. 주소, Wi-Fi 또는 VPN을 확인하세요.",
+    "nasErrorNotWebdav": "이 주소에서 WebDAV가 응답하지 않습니다. NAS에서 활성화되어 있는지와 포트를 확인하세요.",
+    "nasErrorForbidden": "이 계정으로는 이 폴더를 열 수 없습니다.",
+    "nasErrorInsecure": "인터넷 주소입니다. 비밀번호를 보호하려면 https://를 사용하세요.",
+    "nasErrorCertificate": "NAS 인증서를 인식할 수 없습니다. 집이나 VPN에서는 http 주소를 사용하세요.",
+    "nasErrorOther": "NAS가 올바르게 응답하지 않았습니다. 다시 시도하세요.",
+    "localNetworkDenied": "Android가 로컬 네트워크 접근을 차단했습니다. 앱 권한에서 허용하세요."
   }
 }

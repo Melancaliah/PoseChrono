@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Les accès au NAS ne quittent jamais l'appareil (Android 11 et antérieurs). -->
+<full-backup-content>
+    <exclude domain="sharedpref" path="posechrono_nas.xml" />
+</full-backup-content>

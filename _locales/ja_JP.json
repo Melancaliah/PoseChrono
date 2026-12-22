@@ -965,6 +965,27 @@
     "gesturePinch": "ピンチまたはダブルタップで拡大",
     "gestureTap": "画像をタップして操作ボタンを表示・非表示",
     "gestureOk": "OK",
-    "gestureHold": "画像、または点の付いたボタンを長押しすると、その他のオプションが表示されます"
+    "gestureHold": "画像、または点の付いたボタンを長押しすると、その他のオプションが表示されます",
+    "nasTitle": "NAS",
+    "nasAddress": "NASのアドレス",
+    "nasAddressHint": "名前またはIPアドレス。別のポートを指定しない限り、WebDAVポート5005を使用します。",
+    "nasUsername": "ユーザー名",
+    "nasPassword": "パスワード",
+    "nasPrivacy": "暗号化してこの端末にのみ保存。読み取り専用アクセス。",
+    "nasConnect": "接続",
+    "nasConnecting": "接続中…",
+    "nasLoading": "読み込み中…",
+    "nasChoose": "Eagleライブラリのあるフォルダーを開き、1つ選んでください。",
+    "nasEmpty": "フォルダーがありません。",
+    "nasChange": "NASまたはアカウントを変更",
+    "nasErrorInvalid": "アドレスとユーザー名を確認してください。",
+    "nasErrorAuth": "ユーザー名またはパスワードが違います。",
+    "nasErrorUnreachable": "NASに接続できません。アドレス、Wi-Fi、VPNを確認してください。",
+    "nasErrorNotWebdav": "このアドレスでWebDAVが応答しません。NASで有効になっているか、ポートを確認してください。",
+    "nasErrorForbidden": "このアカウントではこのフォルダーを開けません。",
+    "nasErrorInsecure": "このアドレスはインターネット上にあります。パスワード保護のため https:// を使用してください。",
+    "nasErrorCertificate": "NASの証明書を確認できません。自宅またはVPNでは http のアドレスを使用してください。",
+    "nasErrorOther": "NASから正しい応答がありません。もう一度お試しください。",
+    "localNetworkDenied": "Androidがローカルネットワークへのアクセスをブロックしています。アプリの権限で許可してください。"
   }
 }

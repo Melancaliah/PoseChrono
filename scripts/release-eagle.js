@@ -144,6 +144,7 @@ function existsSyncSafe(targetPath) {
 const MOBILE_ONLY_FILES = new Set([
   "js/platform/mobile-adapter.js",
   "js/platform/mobile-ui.js",
+  "js/platform/mobile-nas.js",
   "css/mobile.css",
 ]);
 

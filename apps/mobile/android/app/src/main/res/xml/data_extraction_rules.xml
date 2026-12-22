@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Les accès au NAS ne quittent jamais l'appareil (Android 12 et suivants). -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="posechrono_nas.xml" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="posechrono_nas.xml" />
+    </device-transfer>
+</data-extraction-rules>

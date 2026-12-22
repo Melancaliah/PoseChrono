@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Nom affiché pour la version de test (voir applicationIdSuffix). -->
+<resources>
+    <string name="app_name">PoseChrono TEST</string>
+    <string name="title_activity_main">PoseChrono TEST</string>
+</resources>

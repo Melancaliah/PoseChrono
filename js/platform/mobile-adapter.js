@@ -1110,6 +1110,23 @@
       getPath: async () => null,
     },
     screen: screenApi,
+    // Android 17 bloque le réseau local tant que l'utilisateur ne l'a pas
+    // autorisé. Sans cette demande, un NAS ou un PC paraît injoignable.
+    network: {
+      localAccess: async ({ request = false } = {}) => {
+        if (!NATIVE) return true;
+        try {
+          return !!(await callNative("localNetworkAccess", { request })).granted;
+        } catch (_) {
+          return true; // laisse la connexion échouer avec sa propre erreur
+        }
+      },
+    },
+    // Lecture d'un NAS par WebDAV (PoseChronoNasPlugin.java) : native uniquement.
+    nas: {
+      available: NATIVE,
+      call: (method, options) => callPlugin("PoseChronoNas", method, options),
+    },
     library: {
       get path() {
         return "";

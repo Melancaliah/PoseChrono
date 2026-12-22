@@ -67,6 +67,9 @@ cliquer sur ▶ **Run**.
 > être commité une fois la première compilation validée. `www/` et `node_modules/` sont
 > générés et ignorés par git.
 
+> ▶ Run installe une **version de test séparée**, « PoseChrono TEST », à côté de la version
+> publiée : elle a ses propres réglages et ne la remplace pas.
+
 ## 4. Après une modification du code web
 
 ```powershell
@@ -118,10 +121,12 @@ maximum. Pour qu'il apparaisse, la release GitHub doit :
 | `scripts/sync-mobile-web.js` (racine) | Copie le web dans `www/` et adapte `index.html` (adaptateur mobile, `mobile.css`, `viewport-fit=cover`). N'embarque pas le module de dessin. |
 | `scripts/serve-mobile-preview.js` (racine) | Serveur local de l'aperçu navigateur (127.0.0.1 uniquement). |
 | `native/android/PoseChronoMediaPlugin.java` | Plugin natif : sélecteurs SAF avec accès persistant, liste récursive d'un dossier, vignettes et conversion HEIC (`/_posechrono_image_`), écran allumé, liens externes. Lecture seule. |
-| `scripts/setup-android.js` | Copie le plugin à côté de `MainActivity.java` et l'enregistre (`registerPlugin` avant `super.onCreate`). Idempotent. |
+| `native/android/PoseChronoNasPlugin.java` | Lecture d'un NAS par WebDAV : liste et lecture seulement, mot de passe chiffré (Keystore), exclu des sauvegardes Android. |
+| `js/platform/mobile-nas.js` (racine) | Écran « Mon NAS » : connexion et choix d'une bibliothèque Eagle. |
+| `scripts/setup-android.js` | Copie les plugins à côté de `MainActivity.java` et l'enregistre (`registerPlugin` avant `super.onCreate`). Idempotent. |
 | `capacitor.config.json` | Identifiant `com.posechrono.mobile`, dossier web `www`. |
 
-Ces trois fichiers (`mobile-adapter.js`, `mobile-ui.js`, `mobile.css`) ne sont chargés que par la version
+Ces quatre fichiers (`mobile-adapter.js`, `mobile-ui.js`, `mobile-nas.js`, `mobile.css`) ne sont chargés que par la version
 mobile : l'`index.html` racine (Eagle) ne les référence pas, et ils sont exclus du paquet
 Eagle (`release-eagle.js`) et de la copie desktop (`sync-desktop-web.js`).
 

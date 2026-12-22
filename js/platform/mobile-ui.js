@@ -777,6 +777,45 @@
     }
   }
 
+  // --- Synchro en réseau local : autorisation d'Android 17 -----------------
+
+  function setupLocalNetworkAccess() {
+    const network = globalObj.getPoseChronoPlatform?.().network;
+    if (!network) return;
+    let granted = false;
+    network.localAccess().then((value) => {
+      granted = value;
+    });
+    doc.addEventListener(
+      "click",
+      (event) => {
+        const button = event.target?.closest?.(
+          "#sync-session-join-btn, #sync-session-relay-url-save-btn",
+        );
+        if (granted || !button) return;
+        if (!doc.getElementById("sync-conn-local-btn")?.classList.contains("active")) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        network.localAccess({ request: true }).then((value) => {
+          if (!value) {
+            globalObj.showPoseChronoToast?.({
+              type: "warning",
+              message: translate(
+                "mobile.localNetworkDenied",
+                "Android blocks access to the local network. Allow it in the app permissions.",
+              ),
+              duration: 6000,
+            });
+            return;
+          }
+          granted = true;
+          button.click();
+        });
+      },
+      true,
+    );
+  }
+
   // --- Plein écran pendant la session --------------------------------------
 
   function setupImmersiveSession() {
@@ -817,6 +856,7 @@
     setupStepReordering();
     setupMouseLeftovers();
     setupUpdateNotice();
+    setupLocalNetworkAccess();
     setupImmersiveSession();
   }
 
