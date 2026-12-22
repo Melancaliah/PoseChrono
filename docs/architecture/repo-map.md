@@ -12,7 +12,7 @@ This document defines the source-of-truth layout so Eagle and Desktop stay align
 - Desktop shell (Electron) lives in:
   - `apps/desktop/`
 - Android app (Capacitor) lives in:
-  - `apps/mobile/` (see `apps/mobile/README.md`)
+  - `apps/mobile/`
 
 Rule: shared logic goes to `packages/shared` first. Platform-specific behavior stays in adapters/bridges.
 
@@ -43,7 +43,8 @@ Rule: shared logic goes to `packages/shared` first. Platform-specific behavior s
   - Runtime keeps same shared modules and platform contract.
 - Mobile (Android):
   - `scripts/sync-mobile-web.js` mirrors runtime web files into `apps/mobile/www` and swaps `js/platform/eagle-adapter.js` for `js/platform/mobile-adapter.js` (+ `css/mobile.css`) in the copied `index.html`.
-  - `js/platform/mobile-adapter.js` and `css/mobile.css` are mobile-only: excluded from the Eagle release and the desktop web copy.
+  - `js/platform/mobile-*.js` and `css/mobile.css` are mobile-only: excluded from the Eagle release and the desktop web copy.
+  - NAS sources (WebDAV, read-only): `js/platform/mobile-nas.js` (screens), `js/platform/mobile-nas-index.js` (local index), `PoseChronoNasPlugin.java` (requests).
   - Browser preview: `npm run mobile:preview` (http://127.0.0.1:5180/).
 
 ## 4) Release Outputs

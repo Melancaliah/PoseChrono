@@ -57,3 +57,14 @@ If you need to install it manually, follow these steps:
 1. Go to [Latest Releases](https://github.com/Melancaliah/PoseChrono/releases/latest).
 2. Download the `posechrono_<release>_windows.exe` file.
 3. Launch the application.
+
+
+#
+
+### Android (Phone and tablet)
+
+1. Go to [Latest Releases](https://github.com/Melancaliah/PoseChrono/releases/latest) from your device.
+2. Download the `PoseChrono_v<release>_androidMobile.apk` file.
+3. Open it and allow the installation when Android asks.
+
+Requires Android 8.0 or newer. Images can come from the device, from a NAS (WebDAV, read-only, including Eagle libraries) or from a computer through a sync session. The drawing module is not available on Android.

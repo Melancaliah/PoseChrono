@@ -8,6 +8,9 @@ const FILES = {
   manifest: path.join(ROOT, "manifest.json"),
   desktop: path.join(ROOT, "apps", "desktop", "package.json"),
   tooling: path.join(ROOT, "package.json"),
+  mobile: path.join(ROOT, "apps", "mobile", "package.json"),
+  mobileLock: path.join(ROOT, "apps", "mobile", "package-lock.json"),
+  gradle: path.join(ROOT, "apps", "mobile", "android", "app", "build.gradle"),
 };
 
 function isValidSemver(version) {
@@ -36,6 +39,23 @@ async function writeJson(filePath, payload) {
   await fsp.writeFile(filePath, `${JSON.stringify(payload, null, 2)}\n`, "utf8");
 }
 
+/**
+ * Android : versionName suit la version commune ; versionCode augmente à chaque
+ * nouvelle version, sinon Android refuse la mise à jour.
+ */
+function bumpGradle(source, nextVersion) {
+  const name = source.match(/versionName "([^"]+)"/);
+  const code = source.match(/versionCode (\d+)/);
+  if (!name || !code) throw new Error("build.gradle: versionName/versionCode not found");
+  const nextCode = Number(code[1]) + (name[1] === nextVersion ? 0 : 1);
+  return {
+    source: source
+      .replace(code[0], `versionCode ${nextCode}`)
+      .replace(name[0], `versionName "${nextVersion}"`),
+    summary: `${name[1]} (${code[1]}) -> ${nextVersion} (${nextCode})`,
+  };
+}
+
 async function main() {
   const arg = process.argv[2];
   if (!arg) {
@@ -49,6 +69,9 @@ async function main() {
   const manifest = await readJson(FILES.manifest);
   const desktop = await readJson(FILES.desktop);
   const tooling = await readJson(FILES.tooling);
+  const mobile = await readJson(FILES.mobile);
+  const mobileLock = await readJson(FILES.mobileLock);
+  const gradleSource = await fsp.readFile(FILES.gradle, "utf8");
 
   const current = String(manifest.version || "").trim();
   const currentDesktop = String(desktop.version || "").trim();
@@ -66,17 +89,27 @@ async function main() {
     throw new Error(`Invalid target version: "${nextVersion}"`);
   }
 
+  const gradle = bumpGradle(gradleSource, nextVersion);
+  const currentMobile = String(mobile.version || "").trim();
   manifest.version = nextVersion;
   desktop.version = nextVersion;
   tooling.version = nextVersion;
+  mobile.version = nextVersion;
+  mobileLock.version = nextVersion;
+  mobileLock.packages[""].version = nextVersion;
 
   await writeJson(FILES.manifest, manifest);
   await writeJson(FILES.desktop, desktop);
   await writeJson(FILES.tooling, tooling);
+  await writeJson(FILES.mobile, mobile);
+  await writeJson(FILES.mobileLock, mobileLock);
+  await fsp.writeFile(FILES.gradle, gradle.source, "utf8");
 
   console.log(`[bump-version] manifest.json: ${current} -> ${nextVersion}`);
   console.log(`[bump-version] apps/desktop/package.json: ${currentDesktop} -> ${nextVersion}`);
   console.log(`[bump-version] package.json: ${currentTooling} -> ${nextVersion}`);
+  console.log(`[bump-version] apps/mobile/package.json: ${currentMobile} -> ${nextVersion}`);
+  console.log(`[bump-version] Android (versionCode): ${gradle.summary}`);
 }
 
 main().catch((err) => {

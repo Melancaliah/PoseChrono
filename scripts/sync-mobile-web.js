@@ -46,7 +46,7 @@ const WEB_RUNTIME_ENTRIES = [
 // Chemins (relatifs à la racine, séparateur "/") jamais embarqués.
 const EXCLUDED_SOURCE_DIRS = ["js/shared", "js/draw"];
 const EXCLUDED_SOURCE_FILES = new Set([
-  // Module de dessin : masqué sur mobile à l'étape 1 (voir apps/mobile/README.md).
+  // Module de dessin : masqué sur mobile à l'étape 1.
   "js/draw.bundle.js",
   "js/syncroModule/start_local_sync_server.bat",
   "js/syncroModule/start_local_sync_server.command",

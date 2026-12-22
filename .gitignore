@@ -16,3 +16,6 @@ keystore.properties
 *.iml
 apps/mobile/android/.idea/
 apps/mobile/android/app/release/
+
+# Guides personnels, gardés sur ce PC
+*.local.md
