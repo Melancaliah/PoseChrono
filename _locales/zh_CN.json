@@ -951,5 +951,20 @@
     "remoteOpacity": "不透明度",
     "sharers": "正在共享绘画",
     "noSharers": "没有人在共享绘画"
+  },
+  "mobile": {
+    "folder": "文件夹",
+    "folderUnreadable": "文件夹无法访问",
+    "pickerError": "无法打开文件选择器。",
+    "backAgainToStop": "再按一次返回键结束练习",
+    "addPhotos": "添加照片",
+    "enterHostAddress": "请输入主机电脑上显示的服务器地址。",
+    "tapToNext": "轻点以切换到下一张图片",
+    "resetHint": "重置不可撤销：将清除应用中保存的设置和练习记录。",
+    "gestureSwipe": "滑动切换图片",
+    "gesturePinch": "双指张开或双击可放大",
+    "gestureTap": "轻点图片可隐藏或显示控件",
+    "gestureOk": "知道了",
+    "gestureHold": "长按图片或带圆点的按钮可查看更多选项"
   }
 }

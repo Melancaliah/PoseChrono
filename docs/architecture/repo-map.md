@@ -11,6 +11,8 @@ This document defines the source-of-truth layout so Eagle and Desktop stay align
   - `packages/shared/`
 - Desktop shell (Electron) lives in:
   - `apps/desktop/`
+- Android app (Capacitor) lives in:
+  - `apps/mobile/` (see `apps/mobile/README.md`)
 
 Rule: shared logic goes to `packages/shared` first. Platform-specific behavior stays in adapters/bridges.
 
@@ -22,6 +24,7 @@ Rule: shared logic goes to `packages/shared` first. Platform-specific behavior s
 - `js/`: runtime composition and platform glue (`plugin.js`, `timeline.js`, `js/platform/*`).
 - `packages/shared/`: reusable cross-platform modules (single source of truth).
 - `apps/desktop/`: Electron app (`src/main.js`, preload bridge, builder config).
+- `apps/mobile/`: Android app (Capacitor config, native plugin sources, setup script). Generated `www/` and `node_modules/` are git-ignored.
 - `scripts/`: build/release/verification automation.
 - `generation/`: Windows/Linux `.bat` wrappers for common generation and verification actions.
 - `docs/`: release, architecture, and manual QA documentation.
@@ -38,6 +41,10 @@ Rule: shared logic goes to `packages/shared` first. Platform-specific behavior s
   - Electron starts `apps/desktop/src/main.js`.
   - `scripts/sync-desktop-web.js` mirrors runtime web files into `apps/desktop/web`.
   - Runtime keeps same shared modules and platform contract.
+- Mobile (Android):
+  - `scripts/sync-mobile-web.js` mirrors runtime web files into `apps/mobile/www` and swaps `js/platform/eagle-adapter.js` for `js/platform/mobile-adapter.js` (+ `css/mobile.css`) in the copied `index.html`.
+  - `js/platform/mobile-adapter.js` and `css/mobile.css` are mobile-only: excluded from the Eagle release and the desktop web copy.
+  - Browser preview: `npm run mobile:preview` (http://127.0.0.1:5180/).
 
 ## 4) Release Outputs
 

@@ -1,0 +1,18 @@
+{
+  "appId": "com.posechrono.mobile",
+  "appName": "PoseChrono",
+  "webDir": "www",
+  "backgroundColor": "#161617",
+  "server": {
+    "androidScheme": "http",
+    "cleartext": true
+  },
+  "android": {
+    "allowMixedContent": false
+  },
+  "plugins": {
+    "SystemBars": {
+      "style": "DARK"
+    }
+  }
+}

@@ -951,5 +951,20 @@
     "remoteOpacity": "Opacity",
     "sharers": "Sharing drawings",
     "noSharers": "No one is sharing drawings"
+  },
+  "mobile": {
+    "folder": "Folder",
+    "folderUnreadable": "Folder no longer accessible",
+    "pickerError": "Unable to open the file picker.",
+    "backAgainToStop": "Press Back again to end the session",
+    "addPhotos": "Add photos",
+    "enterHostAddress": "Enter the server address shown on the host computer.",
+    "tapToNext": "Tap to go to the next image",
+    "resetHint": "Resetting cannot be undone: it erases the settings and session history stored in this app.",
+    "gestureSwipe": "Swipe to change image",
+    "gesturePinch": "Pinch or double-tap to zoom",
+    "gestureTap": "Tap the image to hide or show the controls",
+    "gestureOk": "Got it",
+    "gestureHold": "Hold the image, or a button marked with a dot, for more options"
   }
 }

@@ -9,6 +9,8 @@ const ROOT = path.resolve(__dirname, "..");
 const SYNTAX_FILES = [
   "js/platform/platform-api.js",
   "js/platform/eagle-adapter.js",
+  "js/platform/mobile-adapter.js",
+  "js/platform/mobile-ui.js",
   "js/timeline.js",
   "js/plugin.js",
 ];

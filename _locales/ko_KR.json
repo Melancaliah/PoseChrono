@@ -951,5 +951,20 @@
     "remoteOpacity": "불투명도",
     "sharers": "그림 공유 중",
     "noSharers": "아무도 그림을 공유하지 않습니다"
+  },
+  "mobile": {
+    "folder": "폴더",
+    "folderUnreadable": "폴더에 더 이상 접근할 수 없습니다",
+    "pickerError": "파일 선택기를 열 수 없습니다.",
+    "backAgainToStop": "세션을 끝내려면 뒤로 버튼을 한 번 더 누르세요",
+    "addPhotos": "사진 추가",
+    "enterHostAddress": "호스트 컴퓨터에 표시된 서버 주소를 입력하세요.",
+    "tapToNext": "탭하여 다음 이미지로 이동",
+    "resetHint": "초기화는 되돌릴 수 없습니다. 앱에 저장된 설정과 세션 기록이 삭제됩니다.",
+    "gestureSwipe": "밀어서 이미지 바꾸기",
+    "gesturePinch": "두 손가락을 벌리거나 두 번 탭하여 확대",
+    "gestureTap": "이미지를 탭하여 컨트롤 숨기기 또는 표시",
+    "gestureOk": "확인",
+    "gestureHold": "이미지나 점이 표시된 버튼을 길게 누르면 더 많은 옵션이 표시됩니다"
   }
 }

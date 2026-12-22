@@ -49,7 +49,16 @@ async function exists(p) {
 //               (seul le bundle est chargé à l'exécution).
 const EXCLUDED_SOURCE_DIRS = ["js/shared", "js/draw"];
 
+// Fichiers propres à la version mobile (Android), chargés uniquement par
+// apps/mobile/www (voir scripts/sync-mobile-web.js).
+const EXCLUDED_SOURCE_FILES = new Set([
+  "js/platform/mobile-adapter.js",
+  "js/platform/mobile-ui.js",
+  "css/mobile.css",
+]);
+
 function isExcludedSourcePath(relFromRoot) {
+  if (EXCLUDED_SOURCE_FILES.has(relFromRoot)) return true;
   return EXCLUDED_SOURCE_DIRS.some(
     (dir) => relFromRoot === dir || relFromRoot.startsWith(`${dir}/`),
   );

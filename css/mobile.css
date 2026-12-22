@@ -1,0 +1,1240 @@
+/* ================================================================
+   POSECHRONO — VERSION MOBILE (Android : téléphone et tablette)
+   ================================================================
+   Chargé UNIQUEMENT par la copie mobile (apps/mobile/www/index.html, voir
+   scripts/sync-mobile-web.js). Toutes les règles sont en plus préfixées par
+   html.pc-mobile (classe posée par js/platform/mobile-adapter.js) : aucun
+   effet possible sur Eagle ni sur l'app desktop.
+
+   Classes disponibles sur <html> et <body> :
+     .pc-mobile                         version mobile
+     .pc-mobile-phone / -tablet         format (petit côté de l'écran < 600 dp)
+     .pc-mobile-portrait / -landscape   orientation
+     .pc-mobile-native / -preview       app Android / aperçu navigateur
+   ================================================================ */
+
+html.pc-mobile {
+  --mobile-safe-top: env(safe-area-inset-top, 0px);
+  --mobile-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --mobile-safe-left: env(safe-area-inset-left, 0px);
+  --mobile-safe-right: env(safe-area-inset-right, 0px);
+  --mobile-touch-target: 44px;
+  --titlebar-height: var(--mobile-safe-top);
+}
+
+/* ---------------------------------------------------------------
+   Base : plein écran, pas d'arrondis de fenêtre, hauteur dynamique
+   --------------------------------------------------------------- */
+
+html.pc-mobile,
+html.pc-mobile body {
+  border-radius: 0;
+  width: 100%;
+  height: 100%;
+  height: 100dvh;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
+}
+
+html.pc-mobile #plugin {
+  border-radius: 0;
+  height: 100dvh;
+}
+
+html.pc-mobile .screen {
+  width: 100%;
+  height: 100dvh;
+}
+
+/* Défilement tactile fluide de l'écran d'accueil, sans barre visible. */
+html.pc-mobile #settings-screen.scrollingbared {
+  scrollbar-gutter: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+html.pc-mobile ::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+}
+
+/* Champs : 16 px minimum, sinon le clavier Android zoome / décale la page. */
+html.pc-mobile input[type="text"],
+html.pc-mobile input[type="number"],
+html.pc-mobile input[type="password"],
+html.pc-mobile input[type="search"],
+html.pc-mobile textarea,
+html.pc-mobile select {
+  font-size: 16px;
+}
+
+/* ---------------------------------------------------------------
+   Éléments sans objet au tactile ou réservés au desktop
+   --------------------------------------------------------------- */
+
+/* Info-bulles (survol souris) et indications de raccourcis clavier. */
+html.pc-mobile #custom-tooltip,
+html.pc-mobile .tooltip-shortcut,
+html.pc-mobile .context-menu-item .shortcut {
+  display: none !important;
+}
+
+/* Fenêtre : épingler / réduire / agrandir / fermer. */
+html.pc-mobile #pin-btn,
+html.pc-mobile #minimize-btn,
+html.pc-mobile #maximize-btn,
+html.pc-mobile #close-btn,
+html.pc-mobile .titlebar-divider {
+  display: none !important;
+}
+
+/* Module de dessin (masqué à cette étape), révéler / supprimer le fichier. */
+html.pc-mobile #annotate-btn,
+html.pc-mobile #reveal-btn,
+html.pc-mobile #delete-btn,
+html.pc-mobile #drawing-badge,
+html.pc-mobile #drawing-toolbar,
+html.pc-mobile #transform-actions-divider {
+  display: none !important;
+}
+
+/* Synchro : le mobile rejoint une session, il n'en héberge pas. */
+html.pc-mobile #sync-session-modal .sync-session-role-toggle,
+html.pc-mobile #sync-session-modal .sync-session-host-local-section,
+html.pc-mobile #sync-session-modal #sync-session-copy-server-address-host-btn {
+  display: none !important;
+}
+
+/* ---------------------------------------------------------------
+   Pas de barre du haut : les icônes synchro / réglages sont déplacées
+   dans les coins de la carte d'accueil (js/platform/mobile-ui.js).
+   --------------------------------------------------------------- */
+
+html.pc-mobile .custom-titlebar {
+  display: none !important;
+}
+
+html.pc-mobile .settings-container {
+  position: relative;
+}
+
+html.pc-mobile .settings-container > .titlebar-btn {
+  position: absolute;
+  top: 10px;
+  width: var(--mobile-touch-target);
+  height: var(--mobile-touch-target);
+  background: transparent;
+  color: #8a8a90;
+  /* Restent utilisables quand un participant est en lecture seule. */
+  pointer-events: auto !important;
+  opacity: 1 !important;
+}
+
+html.pc-mobile #titlebar-sync-btn {
+  left: 8px;
+}
+
+html.pc-mobile #titlebar-settings-btn {
+  right: 8px;
+}
+
+html.pc-mobile .settings-container > .titlebar-btn svg {
+  width: 22px;
+  height: 22px;
+}
+
+/* Hors session : bandes opaques sous l'heure et sous les boutons Android,
+   pour que le contenu qui défile n'y soit jamais mélangé. */
+html.pc-mobile body::before,
+html.pc-mobile body::after {
+  content: "";
+  position: fixed;
+  left: 0;
+  right: 0;
+  z-index: 950;
+  background: #161617;
+  pointer-events: none;
+}
+
+html.pc-mobile body::before {
+  top: 0;
+  height: var(--mobile-safe-top);
+}
+
+html.pc-mobile body::after {
+  bottom: 0;
+  height: var(--mobile-safe-bottom);
+}
+
+html.pc-mobile body:has(#drawing-screen:not(.hidden))::before,
+html.pc-mobile body:has(#drawing-screen:not(.hidden))::after {
+  display: none;
+}
+
+html.pc-mobile body.frameless #drawing-screen {
+  padding-top: 0;
+}
+
+/* ---------------------------------------------------------------
+   Écran d'accueil (réglages de session)
+   --------------------------------------------------------------- */
+
+html.pc-mobile body.frameless .screen:not(#drawing-screen) {
+  padding-top: calc(var(--titlebar-height) + 14px);
+}
+
+html.pc-mobile #settings-screen > .screen {
+  padding-left: var(--mobile-safe-left);
+  padding-right: var(--mobile-safe-right);
+  padding-bottom: 0;
+}
+
+/* L'historique est sous la carte : la marge basse va sur l'écran entier,
+   pour qu'il reste accessible au-dessus de la barre de navigation. */
+html.pc-mobile .timeline-toggle-btn {
+  min-height: var(--mobile-touch-target);
+  margin-top: 18px;
+}
+
+html.pc-mobile #timeline-container {
+  /* La vue Année défile dans son cadre au lieu d'élargir la page. */
+  grid-template-columns: minmax(0, 1fr);
+  padding: 0 10px;
+}
+
+html.pc-mobile #timeline-container > .timeline-module {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  margin-bottom: 12px;
+}
+
+html.pc-mobile .settings-container {
+  width: calc(100% - 20px);
+  max-width: 560px;
+  padding: 26px 14px 24px;
+  border-radius: 18px;
+}
+
+html.pc-mobile .settings-container h1 {
+  font-size: 2.2em;
+}
+
+html.pc-mobile .subtitle {
+  margin-bottom: 26px;
+}
+
+/* Widget des sources (dossiers / photos du téléphone). */
+html.pc-mobile .desktop-sources-summary-btn,
+html.pc-mobile .desktop-sources-add-btn {
+  min-height: var(--mobile-touch-target);
+}
+
+html.pc-mobile .desktop-sources-add-btn {
+  min-width: var(--mobile-touch-target);
+}
+
+html.pc-mobile .desktop-source-remove-btn {
+  min-width: 40px;
+  min-height: 40px;
+}
+
+/* Sélecteur de type de session : 4 colonnes égales (la pastille active
+   se déplace de 100 % de sa largeur par cran). */
+html.pc-mobile .mode-selector {
+  padding: 4px;
+}
+
+html.pc-mobile .mode-btn {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: var(--mobile-touch-target);
+  padding: 6px 1px;
+  font-size: 12.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+html.pc-mobile .mode-indicator {
+  left: 4px;
+  width: calc((100% - 8px) / 4);
+}
+
+/* Durées prédéfinies et saisie h / min / s. */
+html.pc-mobile .duration-btn {
+  min-height: var(--mobile-touch-target);
+}
+
+html.pc-mobile .custom-time-inputs {
+  gap: 8px;
+}
+
+html.pc-mobile .time-input-group {
+  flex: 1 1 0;
+  min-width: 0;
+  justify-content: center;
+  padding: 6px 8px;
+  min-height: var(--mobile-touch-target);
+}
+
+html.pc-mobile .time-input-group input {
+  width: 100%;
+  min-width: 0;
+  max-width: 56px;
+}
+
+html.pc-mobile .option-toggle-btn {
+  min-height: var(--mobile-touch-target);
+}
+
+html.pc-mobile .start-btn {
+  min-height: 52px;
+  font-size: 1.08em;
+}
+
+/* Téléphone : durées sur 2 lignes de 3. */
+html.pc-mobile-phone .duration-row {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+/* Mode mémoire : les deux types l'un sous l'autre sur téléphone. */
+html.pc-mobile-phone.pc-mobile-portrait .memory-type-selector {
+  flex-direction: column;
+}
+
+/* ---------------------------------------------------------------
+   Fenêtres (réglages, synchro, plans de session...)
+   --------------------------------------------------------------- */
+
+/* Les fenêtres restent entre la barre d'état et la barre de navigation. */
+html.pc-mobile .modal {
+  padding-top: var(--titlebar-height);
+  padding-bottom: var(--mobile-safe-bottom);
+}
+
+html.pc-mobile .modal-content {
+  max-width: calc(100vw - 16px);
+  max-height: calc(100dvh - var(--titlebar-height) - var(--mobile-safe-bottom) - 16px);
+}
+
+/* Réglages globaux : mode de session par défaut sur une ligne étroite. */
+html.pc-mobile-phone .global-settings-mode-toggle .search-toggle-btn {
+  font-size: 11.5px;
+  padding-left: 2px;
+  padding-right: 2px;
+  min-height: 40px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+html.pc-mobile .modal-close-btn {
+  min-width: var(--mobile-touch-target);
+  min-height: var(--mobile-touch-target);
+}
+
+html.pc-mobile .context-menu-item {
+  min-height: var(--mobile-touch-target);
+  display: flex;
+  align-items: center;
+}
+
+/* ---------------------------------------------------------------
+   Écran de session : image plein écran, commandes flottantes.
+   Toucher l'image masque / affiche les commandes (il ne reste alors que
+   le chrono) ; glisser change d'image. La rangée de filtres s'ouvre avec
+   le bouton Filtres.
+   --------------------------------------------------------------- */
+
+html.pc-mobile #drawing-screen .image-container {
+  width: 100%;
+  height: 100dvh;
+  padding: 0;
+  touch-action: none;
+}
+
+html.pc-mobile #drawing-screen .image-wrapper {
+  max-width: 100%;
+}
+
+html.pc-mobile body #drawing-screen #current-image,
+html.pc-mobile body #drawing-screen #current-video {
+  max-height: calc(100dvh - 4px);
+}
+
+html.pc-mobile #drawing-screen .progress-bar {
+  height: 4px;
+  border-radius: 0;
+}
+
+/* Calque de commandes : laisse passer les gestes vers l'image. */
+html.pc-mobile #drawing-screen .sidebar,
+html.pc-mobile #drawing-screen .sidebar.sidebar-hidden {
+  position: fixed;
+  inset: 0;
+  width: auto;
+  min-width: 0;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  display: block;
+  overflow: visible;
+  background: none;
+  border: none;
+  transform: none;
+  opacity: 1;
+  pointer-events: none;
+}
+
+/* Voiles dégradés : commandes lisibles sur une image claire. */
+html.pc-mobile #drawing-screen .sidebar::before,
+html.pc-mobile #drawing-screen .sidebar::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  transition: opacity 0.2s ease;
+}
+
+html.pc-mobile #drawing-screen .sidebar::before {
+  top: 0;
+  height: calc(var(--mobile-safe-top) + 84px);
+  background: linear-gradient(rgba(0, 0, 0, 0.6), transparent);
+}
+
+html.pc-mobile #drawing-screen .sidebar::after {
+  bottom: 0;
+  height: calc(var(--mobile-safe-bottom) + 150px);
+  background: linear-gradient(transparent, rgba(0, 0, 0, 0.7));
+}
+
+html.pc-mobile #drawing-screen .sidebar button {
+  z-index: 1;
+  pointer-events: auto;
+  transition: opacity 0.2s ease, background-color 0.2s ease;
+}
+
+html.pc-mobile #drawing-screen .sidebar button:disabled {
+  opacity: 0.35;
+}
+
+html.pc-mobile #drawing-screen .sidebar .control-btn,
+html.pc-mobile #drawing-screen .sidebar .control-btn-small {
+  width: 48px;
+  height: 48px;
+  min-width: 48px;
+  margin: 0;
+  padding: 11px;
+  flex-shrink: 0;
+  border: none;
+  border-radius: 50%;
+  background-color: rgba(30, 30, 34, 0.6);
+  color: #fff;
+}
+
+html.pc-mobile #drawing-screen .sidebar .control-btn svg,
+html.pc-mobile #drawing-screen .sidebar .control-btn-small svg {
+  width: 24px;
+  height: 24px;
+}
+
+html.pc-mobile #drawing-screen .sidebar .control-btn-small.active {
+  background-color: var(--color-primary);
+}
+
+/* Haut : accueil, chrono, son. */
+html.pc-mobile #drawing-screen .secondary-controls {
+  display: contents;
+}
+
+html.pc-mobile #drawing-screen #settings-btn,
+html.pc-mobile #drawing-screen #sound-btn {
+  position: absolute;
+  top: calc(var(--mobile-safe-top) + 12px);
+}
+
+html.pc-mobile #drawing-screen #settings-btn {
+  left: calc(var(--mobile-safe-left) + 14px);
+}
+
+html.pc-mobile #drawing-screen #sound-btn {
+  right: calc(var(--mobile-safe-right) + 14px);
+}
+
+html.pc-mobile #drawing-screen .sidebar > .sidebar-section:first-child {
+  position: absolute;
+  z-index: 1;
+  top: calc(var(--mobile-safe-top) + 12px);
+  left: 50%;
+  transform: translateX(-50%);
+  gap: 3px;
+  pointer-events: auto;
+}
+
+html.pc-mobile #drawing-screen .timer-display {
+  margin: 0;
+  min-width: 76px;
+  padding: 5px 14px;
+  border: none;
+  border-radius: 999px;
+  background: rgba(30, 30, 34, 0.6);
+  font-size: 1.2em;
+  font-variant-numeric: tabular-nums;
+}
+
+html.pc-mobile #drawing-screen .image-counter {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.75);
+  text-shadow: 0 1px 3px #000;
+}
+
+/* Bas : filtres, lecture, fin de session. */
+html.pc-mobile #drawing-screen .controls-section {
+  position: absolute;
+  z-index: 1;
+  bottom: calc(var(--mobile-safe-bottom) + 18px);
+  left: 50%;
+  transform: translateX(-50%);
+  flex-direction: row;
+  align-items: center;
+  gap: 14px;
+}
+
+html.pc-mobile #drawing-screen .sidebar #play-pause-btn {
+  width: 64px;
+  height: 64px;
+  padding: 16px;
+  background-color: var(--color-primary);
+}
+
+html.pc-mobile #drawing-screen .sidebar #play-pause-btn svg {
+  width: 32px;
+  height: 32px;
+}
+
+html.pc-mobile #drawing-screen #mobile-filters-btn,
+html.pc-mobile #drawing-screen #stop-btn {
+  position: absolute;
+  bottom: calc(var(--mobile-safe-bottom) + 26px);
+}
+
+html.pc-mobile #drawing-screen #mobile-filters-btn {
+  left: calc(var(--mobile-safe-left) + 14px);
+}
+
+html.pc-mobile #drawing-screen #stop-btn {
+  right: calc(var(--mobile-safe-right) + 14px);
+}
+
+html.pc-mobile body.mobile-filters-open #drawing-screen #mobile-filters-btn {
+  background-color: #fff;
+  color: #1d1d20;
+}
+
+html.pc-mobile #drawing-screen .transform-controls {
+  position: absolute;
+  z-index: 1;
+  bottom: calc(var(--mobile-safe-bottom) + 98px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: none;
+  flex-direction: row;
+  gap: 4px;
+  max-width: calc(100vw - 16px);
+  padding: 5px;
+  border-radius: 999px;
+  background: rgba(24, 24, 27, 0.88);
+  overflow-x: auto;
+  scrollbar-width: none;
+  pointer-events: auto;
+}
+
+html.pc-mobile body.mobile-filters-open #drawing-screen .transform-controls {
+  display: flex;
+}
+
+html.pc-mobile #drawing-screen .transform-controls .control-btn-small:not(.active) {
+  background-color: transparent;
+}
+
+html.pc-mobile #drawing-screen .sidebar .sidebar-divider {
+  display: none;
+}
+
+/* Commandes masquées : seul le chrono reste, discret. */
+html.pc-mobile #drawing-screen .sidebar.sidebar-hidden::before,
+html.pc-mobile #drawing-screen .sidebar.sidebar-hidden::after,
+html.pc-mobile #drawing-screen .sidebar.sidebar-hidden button,
+html.pc-mobile #drawing-screen .sidebar.sidebar-hidden .transform-controls,
+html.pc-mobile #drawing-screen .sidebar.sidebar-hidden .image-counter {
+  opacity: 0;
+  pointer-events: none;
+}
+
+html.pc-mobile #drawing-screen .sidebar.sidebar-hidden > .sidebar-section:first-child {
+  opacity: 0.7;
+  pointer-events: none;
+}
+
+/* Badge Pause : sous le chrono, au lieu d'être sous l'heure du téléphone. */
+html.pc-mobile #drawing-screen .badges-container {
+  top: calc(var(--mobile-safe-top) + 78px);
+  left: 0;
+  right: 0;
+  align-items: center;
+}
+
+html.pc-mobile #drawing-screen .status-badge {
+  padding: 5px 14px;
+  border-radius: 999px;
+  font-size: 11px;
+}
+
+/* Commandes vidéo au-dessus de la barre de lecture. */
+html.pc-mobile #drawing-screen .video-controls-bar {
+  bottom: calc(var(--mobile-safe-bottom) + 96px);
+}
+
+/* ---------------------------------------------------------------
+   Agrandissement d'une image (bilan)
+   --------------------------------------------------------------- */
+
+html.pc-mobile #zoom-overlay {
+  top: 0 !important;
+  left: 0 !important;
+  width: 100vw !important;
+  height: 100dvh !important;
+  z-index: 1500 !important;
+  touch-action: none;
+}
+
+html.pc-mobile .zoom-toolbar {
+  bottom: calc(var(--mobile-safe-bottom) + 18px);
+  gap: 4px;
+  max-width: calc(100vw - 16px);
+  padding: 5px;
+  background: rgba(24, 24, 27, 0.88);
+}
+
+html.pc-mobile .zoom-toolbar .control-btn-small {
+  width: 48px;
+  height: 48px;
+  padding: 11px;
+  border: none;
+  border-radius: 50%;
+}
+
+html.pc-mobile .zoom-toolbar .control-btn-small:not(.active) {
+  background: transparent;
+}
+
+/* ---------------------------------------------------------------
+   Bilan de fin de session
+   --------------------------------------------------------------- */
+
+html.pc-mobile #review-screen {
+  padding-bottom: calc(28px + var(--mobile-safe-bottom));
+}
+
+html.pc-mobile-phone .review-grid {
+  grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
+  gap: 10px;
+  padding: 12px;
+}
+
+/* ---------------------------------------------------------------
+   Mode personnalisé : constructeur d'étapes sur deux lignes (téléphone)
+   --------------------------------------------------------------- */
+
+html.pc-mobile .time-field {
+  height: var(--mobile-touch-target);
+}
+
+html.pc-mobile .time-field input {
+  width: 30px;
+}
+
+html.pc-mobile-phone .custom-builder-row {
+  flex-wrap: wrap;
+  row-gap: 10px;
+}
+
+html.pc-mobile-phone .custom-builder-row .field-separator {
+  display: none;
+}
+
+html.pc-mobile-phone .add-buttons-group {
+  flex: 1 0 100%;
+  gap: 8px;
+}
+
+html.pc-mobile-phone .add-buttons-group > button {
+  flex: 1 1 0;
+  width: auto;
+  min-height: var(--mobile-touch-target);
+}
+
+/* ---------------------------------------------------------------
+   Grille et repères personnalisés
+   --------------------------------------------------------------- */
+
+/* Zone de saisie d'un repère à la taille d'un doigt. */
+html.pc-mobile .draggable-guide line:last-child {
+  stroke-width: 44px;
+}
+
+/* Fenêtres grille / silhouette en bas de l'écran : au centre, elles
+   couvriraient l'image et les repères que l'on place. */
+html.pc-mobile #grid-config-popup:not(.mobile-moved),
+html.pc-mobile #silhouette-config-popup:not(.mobile-moved) {
+  top: auto !important;
+  left: 50% !important;
+  bottom: calc(var(--mobile-safe-bottom) + 8px);
+  transform: translateX(-50%) !important;
+}
+
+html.pc-mobile #grid-config-popup,
+html.pc-mobile #silhouette-config-popup {
+  width: calc(100vw - 16px);
+  max-width: 420px;
+  max-height: 55dvh;
+  overflow-y: auto;
+}
+
+/* Rappel du raccourci clavier dans le titre de ces fenêtres. */
+html.pc-mobile #grid-config-header h3 > span,
+html.pc-mobile #silhouette-config-header h3 > span {
+  display: none;
+}
+
+/* Titre = poignée de déplacement (petite barre au-dessus du texte). */
+html.pc-mobile #grid-config-header,
+html.pc-mobile #silhouette-config-header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: #141414;
+  touch-action: none;
+}
+
+html.pc-mobile #grid-config-header::before,
+html.pc-mobile #silhouette-config-header::before {
+  content: "";
+  position: absolute;
+  top: 6px;
+  left: 50%;
+  width: 36px;
+  height: 4px;
+  margin-left: -18px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.25);
+}
+
+/* Réglage en cours : la fenêtre s'efface, sauf la ligne du curseur utilisé. */
+html.pc-mobile .mobile-peek {
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+}
+
+html.pc-mobile .mobile-peek *,
+html.pc-mobile .mobile-peek *::before,
+html.pc-mobile .mobile-peek *::after {
+  visibility: hidden;
+  transition: none !important;
+}
+
+html.pc-mobile .mobile-peek .mobile-peek-keep,
+html.pc-mobile .mobile-peek .mobile-peek-keep * {
+  visibility: visible;
+}
+
+html.pc-mobile .mobile-peek .mobile-peek-keep {
+  border-radius: 10px;
+  background: rgba(20, 20, 20, 0.8);
+  box-shadow: 0 0 0 10px rgba(20, 20, 20, 0.8);
+}
+
+/* ---------------------------------------------------------------
+   Accueil : « Commencer la session » toujours à portée de pouce
+   --------------------------------------------------------------- */
+
+html.pc-mobile #start-btn {
+  position: fixed;
+  z-index: 900;
+  bottom: calc(var(--mobile-safe-bottom) + 10px);
+  left: 50%;
+  width: min(calc(100vw - 32px), 528px);
+  margin: 0;
+  translate: -50% 0;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55);
+}
+
+html.pc-mobile #start-btn:disabled {
+  background: #2a2a2d;
+}
+
+html.pc-mobile #settings-screen.scrollingbared {
+  padding-bottom: calc(86px + var(--mobile-safe-bottom));
+}
+
+/* Même plan que le dégradé ci-dessous, pour que le bouton passe devant. */
+html.pc-mobile #settings-screen > .screen {
+  z-index: auto;
+}
+
+html.pc-mobile #settings-screen::after {
+  content: "";
+  position: fixed;
+  z-index: 899;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: calc(92px + var(--mobile-safe-bottom));
+  background: linear-gradient(transparent, #161617 65%);
+  pointer-events: none;
+}
+
+/* ---------------------------------------------------------------
+   Étapes personnalisées et plans de session
+   --------------------------------------------------------------- */
+
+html.pc-mobile .manage-plans-btn {
+  min-height: 40px;
+}
+
+html.pc-mobile .step-item {
+  padding: 4px 2px 4px 10px;
+}
+
+html.pc-mobile .step-item input[type="number"] {
+  min-height: 36px;
+}
+
+html.pc-mobile .step-item-hms input[type="number"] {
+  width: 28px;
+}
+
+html.pc-mobile .step-item-drag-handle {
+  padding: 12px 12px 12px 4px;
+  opacity: 0.6;
+  touch-action: none;
+}
+
+html.pc-mobile .step-item-right {
+  gap: 4px;
+}
+
+html.pc-mobile .step-item-remove {
+  width: var(--mobile-touch-target);
+  height: var(--mobile-touch-target);
+  color: #ff6b6b;
+}
+
+html.pc-mobile-phone.pc-mobile-portrait .step-item-total,
+html.pc-mobile-phone.pc-mobile-portrait .step-item-poses-of {
+  display: none;
+}
+
+html.pc-mobile .plan-save-form {
+  flex-wrap: wrap;
+}
+
+html.pc-mobile #plan-name-input {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+
+html.pc-mobile .plan-save-form .plan-action-btn {
+  flex: 1 0 auto;
+  justify-content: center;
+}
+
+html.pc-mobile .plan-action-btn {
+  min-height: var(--mobile-touch-target);
+}
+
+/* ---------------------------------------------------------------
+   Cibles tactiles : synchro et réglages
+   --------------------------------------------------------------- */
+
+html.pc-mobile .sync-session-conn-btn {
+  min-height: 42px;
+  padding-left: 16px;
+  padding-right: 16px;
+}
+
+html.pc-mobile .sync-session-relay-url-save-btn {
+  width: var(--mobile-touch-target);
+  height: var(--mobile-touch-target);
+}
+
+html.pc-mobile .global-settings-category-toggle,
+html.pc-mobile #global-reset-settings-btn {
+  min-height: var(--mobile-touch-target);
+}
+
+html.pc-mobile .global-settings-sound-preview-btn {
+  width: 40px;
+  height: 40px;
+}
+
+/* ---------------------------------------------------------------
+   Informations sur l'image : au-dessus des commandes
+   --------------------------------------------------------------- */
+
+html.pc-mobile #image-info-overlay {
+  bottom: calc(var(--mobile-safe-bottom) + 100px) !important;
+  left: 10px !important;
+  right: 10px !important;
+  max-height: 45dvh;
+  overflow-y: auto;
+  padding: 14px 16px !important;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 14px;
+  background: rgba(20, 20, 20, 0.85) !important;
+}
+
+html.pc-mobile #image-info-overlay .info-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+html.pc-mobile #image-info-overlay .info-value {
+  overflow-wrap: anywhere;
+}
+
+/* ---------------------------------------------------------------
+   Présentation des gestes (première session)
+   --------------------------------------------------------------- */
+
+#mobile-gesture-hint {
+  position: fixed;
+  inset: 0;
+  z-index: 3000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  padding: 24px;
+  background: rgba(0, 0, 0, 0.82);
+}
+
+#mobile-gesture-hint p {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: min(100%, 320px);
+  font-size: 16px;
+  line-height: 1.35;
+}
+
+#mobile-gesture-hint span {
+  flex: 0 0 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.12);
+  display: grid;
+  place-items: center;
+  color: var(--color-primary-light, #9db0ff);
+}
+
+#mobile-gesture-hint button {
+  min-height: 48px;
+  margin-top: 10px;
+  padding: 0 32px;
+  border: none;
+  border-radius: 999px;
+  background: var(--color-primary);
+  color: #fff;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+/* ---------------------------------------------------------------
+   Constructeur d'étapes : champs de même hauteur, libellés alignés
+   --------------------------------------------------------------- */
+
+html.pc-mobile #custom-count-input {
+  height: var(--mobile-touch-target);
+}
+
+html.pc-mobile-phone .custom-builder-row .custom-field:not(:first-child) {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+html.pc-mobile-phone .hms-builder .time-field {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 0 6px;
+}
+
+html.pc-mobile-phone .hms-builder .time-field input {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+/* ---------------------------------------------------------------
+   Champs numériques : maintenir puis glisser
+   --------------------------------------------------------------- */
+
+/* Pas de sélection de texte ni de loupe pendant l'appui long. */
+html.pc-mobile input[type="number"]:not(:focus) {
+  user-select: none !important;
+  -webkit-user-select: none !important;
+}
+
+/* Petits chevrons : la valeur se règle verticalement. */
+html.pc-mobile .time-input-group,
+html.pc-mobile .custom-builder-row .time-field,
+html.pc-mobile #custom-count-input {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 16' fill='none' stroke='%238a8a90' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.5 5.5L4 3l2.5 2.5M1.5 10.5L4 13l2.5-2.5'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: 7px center;
+  background-size: 7px 14px;
+}
+
+html.pc-mobile .custom-builder-row .time-field,
+html.pc-mobile .time-input-group {
+  padding-left: 16px;
+}
+
+html.pc-mobile input.mobile-scrubbing {
+  color: var(--color-primary-light, #9db0ff) !important;
+}
+
+#mobile-scrub-bubble {
+  position: fixed;
+  z-index: 3000;
+  transform: translate(-50%, -100%);
+  min-width: 72px;
+  padding: 8px 14px;
+  border-radius: 14px;
+  background: var(--color-primary);
+  color: #fff;
+  font-size: 34px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+  text-align: center;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
+  pointer-events: none;
+}
+
+/* ---------------------------------------------------------------
+   Boutons qui ont un menu en appui long : point repère
+   --------------------------------------------------------------- */
+
+html.pc-mobile #autoflip-btn,
+html.pc-mobile #home-progressive-blur-btn {
+  position: relative;
+}
+
+html.pc-mobile #grid-btn,
+html.pc-mobile #silhouette-btn,
+html.pc-mobile #blur-btn,
+html.pc-mobile #progressive-blur-btn {
+  position: relative;
+}
+
+html.pc-mobile #autoflip-btn::after,
+html.pc-mobile #home-progressive-blur-btn::after,
+html.pc-mobile #grid-btn::after,
+html.pc-mobile #silhouette-btn::after,
+html.pc-mobile #blur-btn::after,
+html.pc-mobile #progressive-blur-btn::after {
+  content: "";
+  position: absolute;
+  bottom: 4px;
+  left: 50%;
+  width: 4px;
+  height: 4px;
+  margin-left: -2px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.6;
+}
+
+/* ---------------------------------------------------------------
+   Bulles de l'historique : en bas de l'écran, toujours lisibles
+   (près du doigt, elles sortaient de l'écran et élargissaient la page)
+   --------------------------------------------------------------- */
+
+html.pc-mobile .timeline-tooltip,
+html.pc-mobile .timeline-custom-tooltip {
+  top: auto !important;
+  left: 50% !important;
+  right: auto !important;
+  bottom: calc(var(--mobile-safe-bottom) + 84px) !important;
+  transform: translateX(-50%) !important;
+  max-width: calc(100vw - 24px);
+  white-space: normal;
+}
+
+/* Liste des étapes entièrement visible, pour pouvoir les réordonner d'un bout à
+   l'autre. (Au-delà de 50 étapes, l'affichage virtuel garde son défilement.) */
+html.pc-mobile #custom-steps-list:not(:has(.step-item--virtual)) {
+  max-height: none;
+  overflow: visible;
+}
+
+/* ---------------------------------------------------------------
+   Mode mémoire : durée libre assez large pour lire minutes et secondes
+   --------------------------------------------------------------- */
+
+html.pc-mobile-phone .duration-row > .memory-custom-time {
+  grid-column: span 2;
+  margin-left: 0;
+}
+
+html.pc-mobile .memory-custom-time .time-input-group {
+  width: 100%;
+}
+
+html.pc-mobile .drawing-time-controls {
+  flex-wrap: wrap;
+}
+
+html.pc-mobile .drawing-time-controls .time-input-group {
+  flex: 1 1 150px;
+}
+
+html.pc-mobile .drawing-time-controls .no-pressure-btn {
+  min-height: var(--mobile-touch-target);
+}
+
+html.pc-mobile-phone .global-settings-mode-toggle .search-toggle-btn {
+  padding-left: 0;
+  padding-right: 0;
+  font-size: 11px;
+  letter-spacing: -0.2px;
+}
+
+/* ---------------------------------------------------------------
+   Pied de l'historique : légende, trois totaux centrés, puis les deux
+   boutons (effacer à gauche, détails à droite) sur leur propre ligne
+   --------------------------------------------------------------- */
+
+html.pc-mobile-phone .timeline-footer {
+  position: relative;
+  align-items: stretch;
+  gap: 18px;
+  padding-bottom: 48px;
+}
+
+html.pc-mobile-phone .timeline-legend {
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px 10px;
+}
+
+html.pc-mobile-phone .timeline-legend .legend-label {
+  flex: 0 0 100%;
+  text-align: center;
+}
+
+html.pc-mobile-phone .timeline-legend .legend-text {
+  font-size: 10px;
+}
+
+html.pc-mobile-phone .timeline-totals {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+html.pc-mobile-phone .timeline-stat {
+  align-items: center;
+  gap: 4px;
+  text-align: center;
+}
+
+html.pc-mobile-phone .timeline-stat .stat-value {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+html.pc-mobile-phone .timeline-stat .stat-label {
+  font-size: 10.5px;
+  line-height: 1.3;
+  letter-spacing: 0;
+}
+
+html.pc-mobile-phone .timeline-reset-btn,
+html.pc-mobile-phone .timeline-extra-stats-wrapper {
+  position: absolute;
+  bottom: -6px;
+}
+
+html.pc-mobile-phone .timeline-reset-btn {
+  left: -8px;
+  width: var(--mobile-touch-target);
+  height: var(--mobile-touch-target);
+  opacity: 0.6;
+}
+
+html.pc-mobile-phone .timeline-reset-btn .reset-icon {
+  width: 18px;
+  height: 18px;
+}
+
+html.pc-mobile-phone .timeline-extra-stats-wrapper {
+  right: -8px;
+}
+
+html.pc-mobile-phone .timeline-extra-stats-btn {
+  width: var(--mobile-touch-target);
+  height: var(--mobile-touch-target);
+  color: rgba(255, 255, 255, 0.6);
+}
+
+html.pc-mobile-phone .timeline-extra-stats-btn svg {
+  width: 20px;
+  height: 20px;
+}
+
+/* ---------------------------------------------------------------
+   Noms de modes longs (allemand, russe...) : césure sur deux lignes
+   plutôt que texte coupé
+   --------------------------------------------------------------- */
+
+html.pc-mobile-phone .mode-btn,
+html.pc-mobile-phone .global-settings-mode-toggle .search-toggle-btn {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  hyphens: auto;
+  line-height: 1.15;
+}
+
+html.pc-mobile-phone .mode-btn {
+  font-size: 12px;
+  letter-spacing: -0.2px;
+}
+
+html.pc-mobile-phone .hms-builder {
+  gap: 6px;
+}
+
+html.pc-mobile-phone .custom-builder-row .time-field {
+  padding: 0 5px 0 15px;
+}
+
+html.pc-mobile-phone .hms-builder .time-unit,
+html.pc-mobile-phone .hms-builder .time-field > span {
+  font-size: 10.5px;
+}
+
+html.pc-mobile-phone .custom-builder-row .field-label {
+  letter-spacing: 0;
+  font-size: 11px;
+}
+
+/* Bouton flottant : opaque même grisé, il passe au-dessus du contenu. */
+html.pc-mobile #start-btn:disabled {
+  opacity: 1 !important;
+}

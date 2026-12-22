@@ -951,5 +951,20 @@
     "remoteOpacity": "Deckkraft",
     "sharers": "Teilen Zeichnungen",
     "noSharers": "Niemand teilt Zeichnungen"
+  },
+  "mobile": {
+    "folder": "Ordner",
+    "folderUnreadable": "Ordner nicht mehr zugänglich",
+    "pickerError": "Dateiauswahl kann nicht geöffnet werden.",
+    "backAgainToStop": "Erneut Zurück drücken, um die Sitzung zu beenden",
+    "addPhotos": "Fotos hinzufügen",
+    "enterHostAddress": "Gib die auf dem Host-Computer angezeigte Serveradresse ein.",
+    "tapToNext": "Tippe, um zum nächsten Bild zu wechseln",
+    "resetHint": "Das Zurücksetzen ist endgültig: Einstellungen und Sitzungsverlauf in dieser App werden gelöscht.",
+    "gestureSwipe": "Wische, um das Bild zu wechseln",
+    "gesturePinch": "Zum Zoomen zwei Finger spreizen oder doppeltippen",
+    "gestureTap": "Tippe auf das Bild, um die Bedienelemente ein- oder auszublenden",
+    "gestureOk": "Verstanden",
+    "gestureHold": "Halte das Bild oder eine Taste mit Punkt gedrückt, um weitere Optionen zu sehen"
   }
 }

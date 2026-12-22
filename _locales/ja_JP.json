@@ -951,5 +951,20 @@
     "remoteOpacity": "不透明度",
     "sharers": "描画を共有中",
     "noSharers": "誰も描画を共有していません"
+  },
+  "mobile": {
+    "folder": "フォルダー",
+    "folderUnreadable": "フォルダーにアクセスできません",
+    "pickerError": "ファイル選択を開けません。",
+    "backAgainToStop": "もう一度「戻る」を押すとセッションを終了します",
+    "addPhotos": "写真を追加",
+    "enterHostAddress": "ホストのコンピューターに表示されたサーバーアドレスを入力してください。",
+    "tapToNext": "タップして次の画像へ",
+    "resetHint": "リセットは元に戻せません。アプリ内の設定とセッション履歴が消去されます。",
+    "gestureSwipe": "スワイプで画像を切り替え",
+    "gesturePinch": "ピンチまたはダブルタップで拡大",
+    "gestureTap": "画像をタップして操作ボタンを表示・非表示",
+    "gestureOk": "OK",
+    "gestureHold": "画像、または点の付いたボタンを長押しすると、その他のオプションが表示されます"
   }
 }

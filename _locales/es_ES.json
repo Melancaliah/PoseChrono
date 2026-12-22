@@ -951,5 +951,20 @@
     "remoteOpacity": "Opacidad",
     "sharers": "Compartiendo dibujos",
     "noSharers": "Nadie comparte dibujos"
+  },
+  "mobile": {
+    "folder": "Carpeta",
+    "folderUnreadable": "Carpeta inaccesible",
+    "pickerError": "No se puede abrir el selector de archivos.",
+    "backAgainToStop": "Pulsa Atrás de nuevo para terminar la sesión",
+    "addPhotos": "Añadir fotos",
+    "enterHostAddress": "Introduce la dirección del servidor que muestra el ordenador anfitrión.",
+    "tapToNext": "Toca para pasar a la siguiente imagen",
+    "resetHint": "El restablecimiento es irreversible: borra los ajustes y el historial guardados en la app.",
+    "gestureSwipe": "Desliza para cambiar de imagen",
+    "gesturePinch": "Pellizca o toca dos veces para ampliar",
+    "gestureTap": "Toca la imagen para ocultar o mostrar los controles",
+    "gestureOk": "Entendido",
+    "gestureHold": "Mantén pulsada la imagen, o un botón marcado con un punto, para ver más opciones"
   }
 }

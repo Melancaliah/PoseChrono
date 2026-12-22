@@ -140,6 +140,13 @@ function existsSyncSafe(targetPath) {
   }
 }
 
+// Voir scripts/sync-mobile-web.js : chargés uniquement par apps/mobile/www.
+const MOBILE_ONLY_FILES = new Set([
+  "js/platform/mobile-adapter.js",
+  "js/platform/mobile-ui.js",
+  "css/mobile.css",
+]);
+
 function toUnixPath(inputPath) {
   return String(inputPath || "").split(path.sep).join("/");
 }
@@ -150,6 +157,10 @@ async function copyRecursive(src, dest) {
     return;
   }
   if (relFromRoot === "_fab" || relFromRoot.startsWith("_fab/")) {
+    return;
+  }
+  // Fichiers propres à la version mobile (Android) : jamais dans le plugin Eagle.
+  if (MOBILE_ONLY_FILES.has(relFromRoot)) {
     return;
   }
 

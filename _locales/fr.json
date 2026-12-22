@@ -951,5 +951,20 @@
     "remoteOpacity": "Opacité",
     "sharers": "Partagent leurs dessins",
     "noSharers": "Personne ne partage ses dessins"
+  },
+  "mobile": {
+    "folder": "Dossier",
+    "folderUnreadable": "Dossier inaccessible",
+    "pickerError": "Impossible d'ouvrir le sélecteur de fichiers.",
+    "backAgainToStop": "Appuyez à nouveau sur Retour pour terminer la session",
+    "addPhotos": "Ajouter des photos",
+    "enterHostAddress": "Saisissez l'adresse du serveur affichée sur l'ordinateur hôte.",
+    "tapToNext": "Touche l'écran pour passer à l'image suivante",
+    "resetHint": "La réinitialisation est irréversible : elle efface les réglages et l'historique enregistrés dans l'app.",
+    "gestureSwipe": "Glisse pour changer d'image",
+    "gesturePinch": "Pince ou touche deux fois pour zoomer",
+    "gestureTap": "Touche l'image pour masquer ou afficher les commandes",
+    "gestureOk": "Compris",
+    "gestureHold": "Maintiens l'image, ou un bouton marqué d'un point, pour plus d'options"
   }
 }

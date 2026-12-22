@@ -799,7 +799,7 @@ async function platformFolderRemove(folderId) {
 // ---- Individual files (desktop only) ----
 
 async function platformFilesBrowseAndAdd() {
-  if (!isDesktopStandaloneRuntime()) return null;
+  if (!isLocalMediaSourcesRuntime()) return null;
   const platform = getPlatformAdapter();
   try {
     if (platform?.files?.browseAndAdd) {
@@ -810,7 +810,7 @@ async function platformFilesBrowseAndAdd() {
 }
 
 async function platformFilesRemoveAll() {
-  if (!isDesktopStandaloneRuntime()) return [];
+  if (!isLocalMediaSourcesRuntime()) return [];
   const platform = getPlatformAdapter();
   try {
     if (platform?.files?.removeAll) {
@@ -821,7 +821,7 @@ async function platformFilesRemoveAll() {
 }
 
 async function platformFilesGetSelected() {
-  if (!isDesktopStandaloneRuntime()) return [];
+  if (!isLocalMediaSourcesRuntime()) return [];
   const platform = getPlatformAdapter();
   try {
     if (platform?.files?.getSelected) {
@@ -1190,6 +1190,50 @@ function isDesktopStandaloneRuntime() {
   );
 }
 
+/**
+ * Version mobile (Android / Capacitor, ou aperçu navigateur de la version
+ * mobile). window.poseChronoMobile n'est défini que par
+ * js/platform/mobile-adapter.js, chargé uniquement par la copie mobile
+ * (apps/mobile/www) : toujours faux dans Eagle et dans l'app desktop.
+ */
+function isMobileAppRuntime() {
+  try {
+    return (
+      typeof window !== "undefined" &&
+      !!window.poseChronoMobile &&
+      window.poseChronoMobile.platform === "mobile"
+    );
+  } catch (_) {
+    return false;
+  }
+}
+
+/**
+ * Runtimes où les médias viennent de dossiers / fichiers choisis par
+ * l'utilisateur (widget « sources ») plutôt que d'une bibliothèque Eagle.
+ */
+function isLocalMediaSourcesRuntime() {
+  return isDesktopStandaloneRuntime() || isMobileAppRuntime();
+}
+
+/**
+ * Module de dessin disponible ? Masqué sur mobile à cette étape (téléphone et
+ * tablette) ; prévu plus tard sur tablette uniquement.
+ */
+function isDrawingFeatureAvailable() {
+  if (!isMobileAppRuntime()) return true;
+  return window.poseChronoMobile.drawingEnabled === true;
+}
+
+/**
+ * Actions qui modifient ou ouvrent les fichiers hors de l'app (révéler dans
+ * l'explorateur / Eagle, supprimer, ouvrir avec une autre app). Absentes sur
+ * mobile : les références y sont en lecture seule.
+ */
+function isMediaFileActionsAvailable() {
+  return !isMobileAppRuntime();
+}
+
 function getRevealActionI18nKey() {
   return callPluginSharedMethod(
     SHARED_RUNTIME_MODE_UTILS,
@@ -1204,6 +1248,8 @@ function getRevealActionI18nKey() {
 }
 
 function getAppSubtitleI18nKey() {
+  // Mobile : même sous-titre que le desktop (pas de mention d'Eagle).
+  if (isMobileAppRuntime()) return "app.subtitleDesktop";
   return callPluginSharedMethod(
     SHARED_RUNTIME_MODE_UTILS,
     "getAppSubtitleI18nKey",
@@ -1215,6 +1261,7 @@ function getAppSubtitleI18nKey() {
 }
 
 function getMediaSourceAnalyzedI18nKey(useFallbackSource = false) {
+  if (isMobileAppRuntime()) return "settings.mediaFoldersAnalyzed";
   return callPluginSharedMethod(
     SHARED_RUNTIME_MODE_UTILS,
     "getMediaSourceAnalyzedI18nKey",
@@ -1779,6 +1826,9 @@ function isDrawBundleReady() {
 }
 
 function ensureDrawBundleLoaded(reason = "manual") {
+  if (!isDrawingFeatureAvailable()) {
+    return Promise.reject(new Error("drawing module unavailable on this runtime"));
+  }
   if (isDrawBundleReady()) return Promise.resolve(true);
   if (drawBundleLoadPromise) return drawBundleLoadPromise;
 
@@ -1867,7 +1917,7 @@ function schedulePostBootPreloads() {
         }),
       );
     }
-    if (!isDrawBundleReady()) {
+    if (isDrawingFeatureAvailable() && !isDrawBundleReady()) {
       tasks.push(
         ensureDrawBundleLoaded("post-boot-preload").catch((error) => {
           console.warn("[Draw] post-boot preload failed:", error);
@@ -1901,6 +1951,7 @@ function schedulePostBootPreloads() {
 }
 
 async function openDrawingModeSafely() {
+  if (!isDrawingFeatureAvailable()) return false;
   if (state.isVideoFile || state.isGifFile) return false;
   try {
     await ensureDrawBundleLoaded("open-main");
@@ -1953,6 +2004,7 @@ async function toggleDrawingModeSafely() {
 }
 
 async function openZoomDrawingModeSafely(overlay, image) {
+  if (!isDrawingFeatureAvailable()) return false;
   if (!overlay || !image) return false;
   try {
     await ensureDrawBundleLoaded("open-zoom");
@@ -4977,6 +5029,22 @@ const SIDEBAR_CONFIGURABLE_BUTTONS_BY_ID = Object.freeze(
 );
 const SIDEBAR_CONFIGURABLE_BUTTON_IDS = new Set(SIDEBAR_DEFAULT_BUTTON_ORDER);
 
+// Version mobile (Android) : réglages sans objet sur téléphone / tablette.
+// - openHotkeys : raccourcis clavier ;
+// - titlebarAlwaysVisible : la barre du haut est toujours visible sur mobile ;
+// - confirmDeleteImage : les photos ne sont jamais supprimées depuis le mobile ;
+// - exportPrefs / importPrefs : passent par des téléchargements / fichiers que
+//   la WebView ne gère pas encore (étape ultérieure) ;
+// - section « dessin » : module de dessin masqué sur mobile à cette étape.
+const MOBILE_HIDDEN_GLOBAL_SETTINGS_ACTIONS = new Set([
+  "openHotkeys",
+  "titlebarAlwaysVisible",
+  "confirmDeleteImage",
+  "exportPrefs",
+  "importPrefs",
+]);
+const MOBILE_HIDDEN_GLOBAL_SETTINGS_SECTIONS = new Set(["dessin"]);
+
 // Config compacte: change l'ordre des sections et des options ici.
 const GLOBAL_SETTINGS_SECTIONS = [
   {
@@ -5105,7 +5173,10 @@ const GLOBAL_SETTINGS_SECTIONS = [
     ],
     hint: {
       className: "global-settings-maintenance-note",
-      i18nKey: "settings.global.maintenanceHint",
+      // Mobile : pas d'export, donc pas de conseil d'en faire un.
+      i18nKey: isMobileAppRuntime()
+        ? "mobile.resetHint"
+        : "settings.global.maintenanceHint",
       fallback:
         "Maintenance actions may remove local data. Consider exporting a backup first.",
     },
@@ -5252,6 +5323,12 @@ function renderGlobalSettingsSections() {
       const actionConfig = GLOBAL_SETTINGS_ACTIONS[actionKey];
       if (!actionConfig) return;
       if (actionConfig.desktopOnly && !isDesktopStandaloneRuntime()) return;
+      if (
+        isMobileAppRuntime() &&
+        MOBILE_HIDDEN_GLOBAL_SETTINGS_ACTIONS.has(actionKey)
+      ) {
+        return;
+      }
 
       if (actionConfig.control === "language-select") {
         const languageRow = document.createElement("div");
@@ -5647,6 +5724,12 @@ function renderGlobalSettingsSections() {
   };
 
   GLOBAL_SETTINGS_SECTIONS.forEach((sectionConfig) => {
+    if (
+      isMobileAppRuntime() &&
+      MOBILE_HIDDEN_GLOBAL_SETTINGS_SECTIONS.has(sectionConfig.id)
+    ) {
+      return;
+    }
     const sectionEl = document.createElement("section");
     sectionEl.className = `hotkey-category global-settings-section${
       sectionConfig.sectionClassName ? ` ${sectionConfig.sectionClassName}` : ""
@@ -5715,7 +5798,15 @@ function renderGlobalSettingsSections() {
     });
 
     actionGroups.forEach((groupActions, groupIndex) => {
-      listEl.appendChild(buildActionsElement(groupActions));
+      const actionsEl = buildActionsElement(groupActions);
+      // Mobile : un groupe dont toutes les actions sont masquées ne garde
+      // que son libellé ; on ne l'affiche pas.
+      const isEmptyOnMobile =
+        isMobileAppRuntime() &&
+        !actionsEl.querySelector(
+          ":scope > :not(.global-settings-action-label):not(.global-settings-action-separator)",
+        );
+      if (!isEmptyOnMobile) listEl.appendChild(actionsEl);
       const inlineHint = buildHintElement(hintsByGroup.get(groupIndex));
       if (inlineHint) {
         listEl.appendChild(inlineHint);
@@ -6828,6 +6919,9 @@ let syncParticipantPackValidationWarningAt = 0;
 let _eagleLocalSyncProcess = null;
 
 async function killEagleLocalSyncServer() {
+  // Mobile : n'héberge jamais de relais local (le 127.0.0.1 du téléphone n'en
+  // a pas) ; rien à arrêter.
+  if (isMobileAppRuntime()) return;
   // Desktop Electron : arreter via IPC si disponible
   let killedInProcess = false;
   if (window.poseChronoDesktop?.sync?.stopLocalServer) {
@@ -7316,6 +7410,33 @@ function isPrivateNetworkHostname(hostname) {
   return false;
 }
 
+// Mobile : dernière adresse de relais d'ordinateur utilisée sur le réseau
+// local (ex. ws://192.168.1.20:8787), proposée à la prochaine ouverture.
+const MOBILE_LAST_LAN_RELAY_URL_KEY = "posechrono-mobile-last-lan-relay-url";
+
+function getMobileLastLanRelayUrl() {
+  if (!isMobileAppRuntime()) return "";
+  try {
+    const value = String(localStorage.getItem(MOBILE_LAST_LAN_RELAY_URL_KEY) || "").trim();
+    const hostname = new URL(value).hostname;
+    if (isPrivateNetworkHostname(hostname) && !isLoopbackHostname(hostname)) {
+      return value;
+    }
+  } catch (_) {}
+  return "";
+}
+
+function rememberMobileLanRelayUrl(url) {
+  if (!isMobileAppRuntime()) return;
+  try {
+    const value = String(url || "").trim();
+    if (!value.startsWith("ws://")) return;
+    const hostname = new URL(value).hostname;
+    if (!isPrivateNetworkHostname(hostname) || isLoopbackHostname(hostname)) return;
+    localStorage.setItem(MOBILE_LAST_LAN_RELAY_URL_KEY, value);
+  } catch (_) {}
+}
+
 function isLoopbackSyncEndpoint(endpointUrl) {
   try {
     return isLoopbackHostname(new URL(String(endpointUrl || "").trim()).hostname);
@@ -7344,6 +7465,27 @@ function updateSyncSessionNetworkStatus(modal, snapshot = null) {
     : null;
   const isLocalServerReady =
     !!localServerBtn && localServerBtn.classList.contains("is-ready");
+  // Mobile (participant) : en réseau local, tant qu'aucune adresse d'ordinateur
+  // n'est saisie, on l'explique au lieu d'« attendre le serveur local ».
+  if (isMobileAppRuntime() && isLocalConnectionMode && modal) {
+    const snapshotState = snapshot || syncSessionServiceState;
+    const hasActiveSession =
+      !!snapshotState &&
+      (snapshotState.status === "hosting" || snapshotState.status === "joined");
+    const relayInput = modal.querySelector("#sync-session-relay-url");
+    const relayValue = String(relayInput?.value || "").trim();
+    if (!hasActiveSession && !relayValue) {
+      setSyncSessionNetworkStatus(
+        modal,
+        getI18nText(
+          "mobile.enterHostAddress",
+          "Enter the server address shown on the host computer.",
+        ),
+        "warning",
+      );
+      return;
+    }
+  }
   if (
     SYNC_SESSION_STATUS_UI &&
     typeof SYNC_SESSION_STATUS_UI.updateNetworkStatus === "function"
@@ -8601,8 +8743,11 @@ function updateSyncSessionModalPanelsVisibility(modal, snapshot = null) {
     ? modal.querySelector("#sync-session-save-pack-row")
     : document.getElementById("sync-session-save-pack-row");
   if (savePackRow) {
+    // Mobile : enregistrement des images reçues non disponible à cette étape.
     const showSaveRow =
-      showParticipantOnlineDownload && syncSessionMediaTransferEnabled;
+      showParticipantOnlineDownload &&
+      syncSessionMediaTransferEnabled &&
+      !isMobileAppRuntime();
     savePackRow.classList.toggle("hidden", !showSaveRow);
     if (showSaveRow) {
       const labelSpan = savePackRow.querySelector("[data-i18n]");
@@ -9937,6 +10082,7 @@ function updateReviewSaveSyncImagesButton() {
   const btn = document.getElementById("review-save-sync-images-btn");
   if (!btn) return;
   const available =
+    !isMobileAppRuntime() &&
     typeof syncPersistDownloadedMediaHandler === "function" &&
     getSyncSessionSeenEntriesForSave().length > 0;
   btn.classList.toggle("hidden", !available);
@@ -12599,6 +12745,8 @@ function toggleSyncSessionControlModeMenu(modal) {
 }
 
 function setSyncSessionModalRole(nextRole) {
+  // Mobile : participant uniquement (rejoindre une session d'un ordinateur).
+  if (isMobileAppRuntime()) nextRole = "join";
   const modal = document.getElementById("sync-session-modal");
   if (
     SYNC_SESSION_CONTROLLER &&
@@ -12974,7 +13122,11 @@ function setupSyncSessionModalBindings() {
     // In local mode, always start with the local relay URL even if localStorage
     // still holds a public URL from a previous "Publique" session.
     const isLocalMode = UIPreferences.get("syncConnectionType", "local") === "local";
-    if (isLocalMode) {
+    if (isLocalMode && isMobileAppRuntime()) {
+      // Mobile : pas de relais sur le téléphone ; on propose la dernière
+      // adresse d'ordinateur utilisée sur le réseau local (sinon champ vide).
+      relayUrlInput.value = getMobileLastLanRelayUrl();
+    } else if (isLocalMode) {
       const localDefault = configUrl || "ws://127.0.0.1:8787";
       // Use saved URL only if it is actually a local address
       const isLocalRelayUrlSaved = savedUrl && (() => {
@@ -13031,6 +13183,7 @@ function setupSyncSessionModalBindings() {
         }
       } catch (_) {}
       rememberSuggestedLocalRelayUrl(value);
+      rememberMobileLanRelayUrl(value);
       if (urlChanged) {
         // Invalidate current service so it's recreated with the new URL on next use
         if (syncSessionService && typeof syncSessionService.getState === "function") {
@@ -13096,7 +13249,10 @@ function setupSyncSessionModalBindings() {
 
   // Détecter si le serveur relay local est disponible (script + module ws présents)
   let localSyncAvailable = false;
-  if (!window.poseChronoDesktop) {
+  if (isMobileAppRuntime()) {
+    // Mobile : rejoint le relais local lancé par un ordinateur du même réseau.
+    localSyncAvailable = true;
+  } else if (!window.poseChronoDesktop) {
     // Mode Eagle : vérifier que le script relay existe via fs.existsSync
     // (require.resolve n'est pas fiable dans le require wrappé d'Eagle)
     try {
@@ -13193,7 +13349,10 @@ function setupSyncSessionModalBindings() {
       if (UIPreferences.get("syncConnectionType", "local") === "local") return;
       UIPreferences.set("syncConnectionType", "local");
       updateConnTypeUI("local");
-      if (relayUrlInput) {
+      if (relayUrlInput && isMobileAppRuntime()) {
+        relayUrlInput.value = getMobileLastLanRelayUrl();
+        if (relayUrlInput.value && relayUrlSaveBtn) relayUrlSaveBtn.click();
+      } else if (relayUrlInput) {
         relayUrlInput.value = "ws://127.0.0.1:8787";
         if (relayUrlSaveBtn) relayUrlSaveBtn.click();
       }
@@ -15419,6 +15578,172 @@ platformRuntimeOnLibraryChanged(() => {
   if (settingsScreenEl) settingsScreenEl.classList.remove("hidden");
   void loadImages();
 });
+
+// ================================================================
+// MOBILE (Android) : bouton retour et retour au premier plan
+// ================================================================
+// Les événements « posechrono:mobile-* » ne sont émis que par
+// js/platform/mobile-adapter.js (version mobile uniquement).
+
+const MOBILE_BACK_CONFIRM_WINDOW_MS = 2500;
+let mobileBackStopArmedUntil = 0;
+
+function isElementShown(el) {
+  return !!el && !el.classList.contains("hidden");
+}
+
+function dispatchSyntheticEscape() {
+  const target = document.activeElement || document.body || document;
+  const event = new KeyboardEvent("keydown", {
+    key: "Escape",
+    code: "Escape",
+    keyCode: 27,
+    bubbles: true,
+    cancelable: true,
+  });
+  target.dispatchEvent(event);
+}
+
+/**
+ * Bouton retour Android. Ordre : menu contextuel > zoom > fenêtre ouverte >
+ * session en cours (deux appuis pour terminer) > bilan. Sur l'écran d'accueil,
+ * l'événement n'est pas traité et l'application passe en arrière-plan.
+ * @returns {boolean} true si le retour a été traité par l'interface.
+ */
+function handleMobileBackButton() {
+  const gestureHint = document.getElementById("mobile-gesture-hint");
+  if (gestureHint) {
+    gestureHint.click();
+    return true;
+  }
+
+  if (document.querySelector(".context-menu")) {
+    closeAllContextMenus();
+    return true;
+  }
+
+  // Fenêtres flottantes : sans cela, le retour visait la session derrière.
+  if (document.getElementById("grid-config-popup")) {
+    showGridConfig();
+    return true;
+  }
+  if (document.getElementById("silhouette-config-popup")) {
+    showSilhouetteConfig();
+    return true;
+  }
+  const otherPanel = document.querySelector(
+    "#video-config-popup, #image-info-overlay",
+  );
+  if (otherPanel) {
+    otherPanel.remove();
+    return true;
+  }
+
+  if (document.getElementById("zoom-overlay")) {
+    dispatchSyntheticEscape();
+    const overlay = document.getElementById("zoom-overlay");
+    if (overlay) overlay.remove();
+    window.zoomOverlayCurrentImage = null;
+    return true;
+  }
+
+  const openModals = Array.from(
+    document.querySelectorAll(".modal:not(.hidden), .modal-overlay:not(.hidden)"),
+  ).filter((el) => getComputedStyle(el).display !== "none");
+  if (openModals.length > 0) {
+    const topModal = openModals[openModals.length - 1];
+    dispatchSyntheticEscape();
+    if (isElementShown(topModal)) {
+      const closeBtn = topModal.querySelector(
+        ".modal-close-btn, [id^='close-'], [data-modal-close]",
+      );
+      if (closeBtn) closeBtn.click();
+      else topModal.classList.add("hidden");
+    }
+    return true;
+  }
+
+  if (document.body.classList.contains("mobile-filters-open")) {
+    document.getElementById("mobile-filters-btn")?.click();
+    return true;
+  }
+
+  const drawingScreenEl = drawingScreen || document.getElementById("drawing-screen");
+  if (isElementShown(drawingScreenEl)) {
+    const stopButton = stopBtn || document.getElementById("stop-btn");
+    if (!stopButton || stopButton.disabled) {
+      showPoseChronoToast({
+        type: "info",
+        message: getI18nText("sync.readonlyBadge", "Read-only: controlled by host"),
+        duration: 2200,
+      });
+      return true;
+    }
+    const now = Date.now();
+    if (now <= mobileBackStopArmedUntil) {
+      mobileBackStopArmedUntil = 0;
+      stopButton.click();
+      return true;
+    }
+    mobileBackStopArmedUntil = now + MOBILE_BACK_CONFIRM_WINDOW_MS;
+    showPoseChronoToast({
+      type: "info",
+      message: getI18nText(
+        "mobile.backAgainToStop",
+        "Press Back again to end the session",
+      ),
+      duration: MOBILE_BACK_CONFIRM_WINDOW_MS,
+    });
+    return true;
+  }
+
+  const reviewScreenEl = reviewScreen || document.getElementById("review-screen");
+  if (isElementShown(reviewScreenEl)) {
+    const closeReview = document.getElementById("close-review-btn");
+    if (closeReview) {
+      closeReview.click();
+      return true;
+    }
+  }
+
+  return false;
+}
+
+if (isMobileAppRuntime()) {
+  window.addEventListener("posechrono:mobile-back", (event) => {
+    let handled = false;
+    try {
+      handled = handleMobileBackButton();
+    } catch (error) {
+      console.error("[Mobile] back button handling failed:", error);
+    }
+    if (handled) event.preventDefault();
+  });
+
+  // Appel, message, écran éteint... : la session se met en pause au lieu de
+  // laisser défiler les poses. La reprise est manuelle. (Un participant suit
+  // l'hôte : togglePlayPause agirait sur la session de tout le monde.)
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState !== "hidden") return;
+    if (isSyncSessionParticipantActive()) return;
+    const drawingScreenEl =
+      drawingScreen || document.getElementById("drawing-screen");
+    if (state.isPlaying && isElementShown(drawingScreenEl)) togglePlayPause();
+  });
+
+  // Retour au premier plan : des photos ont pu être ajoutées aux dossiers
+  // choisis. On ne recharge que depuis l'écran d'accueil (jamais en session).
+  window.addEventListener("posechrono:mobile-resume", () => {
+    const settingsScreenEl =
+      settingsScreen || document.getElementById("settings-screen");
+    const drawingScreenEl =
+      drawingScreen || document.getElementById("drawing-screen");
+    if (!isElementShown(settingsScreenEl) || isElementShown(drawingScreenEl)) return;
+    if (isSyncSessionParticipantActive()) return;
+    void loadImages();
+  });
+}
+
 /**
  * Charge manuellement les traductions depuis le fichier JSON
  * Eagle ne semble pas charger automatiquement les fichiers _locales
@@ -15434,6 +15759,10 @@ let _savedI18nResources = null; // { en: {...}, es: {...} }
 async function resolveRuntimeI18nCacheVersion() {
   if (runtimeI18nCacheVersionPromise) {
     return runtimeI18nCacheVersionPromise;
+  }
+
+  if (isMobileAppRuntime() && window.poseChronoMobile.localesId) {
+    return `mobile:${window.poseChronoMobile.localesId}`;
   }
 
   runtimeI18nCacheVersionPromise = (async () => {
@@ -16066,7 +16395,7 @@ async function initPlugin() {
   folderInfo = document.getElementById("folder-info");
   chooseMediaFolderBtn = document.getElementById("choose-media-folder-btn");
   if (chooseMediaFolderBtn) {
-    chooseMediaFolderBtn.style.display = isDesktopStandaloneRuntime()
+    chooseMediaFolderBtn.style.display = isLocalMediaSourcesRuntime()
       ? "inline-flex"
       : "none";
   }
@@ -19008,8 +19337,8 @@ async function loadImages() {
         updateSliderGradient(memoryProgressivePosesSlider);
       }
     }
-    // ---- Widget multi-dossiers desktop ----
-    if (isDesktopStandaloneRuntime()) {
+    // ---- Widget multi-dossiers (desktop et mobile) ----
+    if (isLocalMediaSourcesRuntime()) {
       const folders = await platformFolderGetSelected();
       const perFolderStats = {};
       for (const img of state.images) {
@@ -19348,8 +19677,31 @@ let screenWakeLockRequestPending = false;
 let screenWakeLockUpdateScheduled = false;
 let screenWakeLockVisibilityBound = false;
 
+// Mobile : en pause, on finit souvent son dessin. L'écran reste allumé, mais
+// pas indéfiniment (batterie).
+const MOBILE_PAUSED_KEEP_AWAKE_MS = 15 * 60 * 1000;
+let mobileKeepAwakePausedAt = 0;
+let mobileKeepAwakeTimer = null;
+
+function isMobilePausedKeepAwakeWanted() {
+  if (!isMobileAppRuntime()) return false;
+  clearTimeout(mobileKeepAwakeTimer);
+  const screenEl = drawingScreen || document.getElementById("drawing-screen");
+  if (state.isPlaying || !isElementShown(screenEl)) {
+    mobileKeepAwakePausedAt = 0;
+    return false;
+  }
+  if (!mobileKeepAwakePausedAt) mobileKeepAwakePausedAt = Date.now();
+  const remaining =
+    mobileKeepAwakePausedAt + MOBILE_PAUSED_KEEP_AWAKE_MS - Date.now();
+  if (remaining <= 0) return false;
+  mobileKeepAwakeTimer = setTimeout(scheduleScreenWakeLockUpdate, remaining + 500);
+  return true;
+}
+
 function isScreenWakeLockWanted() {
-  return !!(state.isPlaying && state.timerInterval);
+  const isRunning = !!(state.isPlaying && state.timerInterval);
+  return isMobilePausedKeepAwakeWanted() || isRunning;
 }
 
 function scheduleScreenWakeLockUpdate() {
@@ -19365,7 +19717,23 @@ function scheduleScreenWakeLockUpdate() {
   else Promise.resolve().then(run);
 }
 
+/**
+ * Mobile (Android) : en plus du Screen Wake Lock web, demande à l'application
+ * native de garder l'écran allumé (FLAG_KEEP_SCREEN_ON), plus fiable dans la
+ * WebView. Sans effet dans Eagle et sur desktop (pas d'API screen).
+ */
+function updatePlatformKeepAwake() {
+  if (!isMobileAppRuntime()) return;
+  const platform = getPlatformAdapter();
+  const setKeepAwake = platform?.screen?.setKeepAwake;
+  if (typeof setKeepAwake !== "function") return;
+  try {
+    Promise.resolve(setKeepAwake(isScreenWakeLockWanted())).catch(() => {});
+  } catch (_) {}
+}
+
 async function updateScreenWakeLock() {
+  updatePlatformKeepAwake();
   const wakeLockApi =
     typeof navigator !== "undefined" ? navigator.wakeLock : undefined;
   if (!wakeLockApi || typeof wakeLockApi.request !== "function") return;
@@ -20748,7 +21116,8 @@ function showImageContextMenu(x, y) {
       },
       icon: ICON_DRAW,
       shortcut: CONFIG.HOTKEYS.DRAWING_TOOL_PENCIL.toUpperCase(),
-      visible: !state.isVideoFile && !state.isGifFile,
+      visible:
+        isDrawingFeatureAvailable() && !state.isVideoFile && !state.isGifFile,
     },
 
     "separator",
@@ -20816,12 +21185,14 @@ function showImageContextMenu(x, y) {
     {
       text: i18next.t("drawing.copyImage"),
       onClick: copyImageToClipboard,
+      visible: isMediaFileActionsAvailable(),
     },
     {
       text: i18next.t(getRevealActionI18nKey()),
       onClick: revealImage,
       icon: ICONS.REVEAL,
       disabled: isHostOnlyGuest,
+      visible: isMediaFileActionsAvailable(),
     },
   ];
 
@@ -22909,9 +23280,11 @@ function renderDesktopFolderSources(folders, perFolderStats, individualFiles) {
             onClick: () => selectDesktopMediaFolders(),
           },
           {
-            text: i18next.t("settings.addSourceFiles", {
-              defaultValue: "Ajouter des fichiers",
-            }),
+            text: isMobileAppRuntime()
+              ? i18next.t("mobile.addPhotos", { defaultValue: "Add photos" })
+              : i18next.t("settings.addSourceFiles", {
+                  defaultValue: "Ajouter des fichiers",
+                }),
             icon: fileSvg,
             onClick: () => selectDesktopMediaFiles(),
           },
@@ -22925,7 +23298,7 @@ function renderDesktopFolderSources(folders, perFolderStats, individualFiles) {
 }
 
 async function selectDesktopMediaFolders() {
-  if (!isDesktopStandaloneRuntime()) return false;
+  if (!isLocalMediaSourcesRuntime()) return false;
   const folders = await platformFolderBrowseAndAdd();
   if (!folders) return false;
   await loadImages();
@@ -22933,13 +23306,13 @@ async function selectDesktopMediaFolders() {
 }
 
 async function removeDesktopMediaFolder(folderId) {
-  if (!isDesktopStandaloneRuntime()) return;
+  if (!isLocalMediaSourcesRuntime()) return;
   await platformFolderRemove(folderId);
   await loadImages();
 }
 
 async function selectDesktopMediaFiles() {
-  if (!isDesktopStandaloneRuntime()) return false;
+  if (!isLocalMediaSourcesRuntime()) return false;
   const files = await platformFilesBrowseAndAdd();
   if (!files) return false;
   await loadImages();
@@ -22947,7 +23320,7 @@ async function selectDesktopMediaFiles() {
 }
 
 async function removeDesktopMediaFiles() {
-  if (!isDesktopStandaloneRuntime()) return;
+  if (!isLocalMediaSourcesRuntime()) return;
   await platformFilesRemoveAll();
   await loadImages();
 }
@@ -26048,9 +26421,11 @@ function openZoomForImage(image, options = {}) {
     toolbar.appendChild(btnBlur);
     toolbar.appendChild(btnSilhouette);
     toolbar.appendChild(btnEdgeDetection);
-    if (btnDraw) toolbar.appendChild(btnDraw);
-    toolbar.appendChild(btnReveal);
-    if (btnDelete) toolbar.appendChild(btnDelete);
+    if (btnDraw && isDrawingFeatureAvailable()) toolbar.appendChild(btnDraw);
+    if (isMediaFileActionsAvailable()) {
+      toolbar.appendChild(btnReveal);
+      if (btnDelete) toolbar.appendChild(btnDelete);
+    }
   }
 
   function closeZoomOverlay() {
@@ -27262,9 +27637,11 @@ function showReview() {
     toolbar.appendChild(btnBlur);
     toolbar.appendChild(btnSilhouette);
     toolbar.appendChild(btnEdgeDetection);
-    if (btnDraw) toolbar.appendChild(btnDraw);
-    toolbar.appendChild(btnReveal);
-    toolbar.appendChild(btnDelete);
+    if (btnDraw && isDrawingFeatureAvailable()) toolbar.appendChild(btnDraw);
+    if (isMediaFileActionsAvailable()) {
+      toolbar.appendChild(btnReveal);
+      toolbar.appendChild(btnDelete);
+    }
   }
 
   function closeZoom() {
@@ -27672,7 +28049,7 @@ function toggleSidebar() {
   }
 
   // Mettre à jour la position du canvas de dessin si présent
-  if (drawingPreview) {
+  if (typeof drawingPreview !== "undefined" && drawingPreview) {
     drawingPreview.style.right = state.showSidebar ? "105px" : "10px";
   }
 }

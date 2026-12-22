@@ -1,0 +1,25 @@
+{
+  "name": "posechrono-mobile",
+  "version": "1.2.0",
+  "private": true,
+  "description": "PoseChrono pour Android (Capacitor) : références sur téléphone et tablette",
+  "scripts": {
+    "sync:web": "node ../../scripts/sync-mobile-web.js",
+    "preview": "node ../../scripts/sync-mobile-web.js && node ../../scripts/serve-mobile-preview.js",
+    "android:add": "npm run sync:web && cap add android && node scripts/setup-android.js",
+    "android:sync": "npm run sync:web && cap sync android && node scripts/setup-android.js",
+    "android:open": "cap open android",
+    "android:setup-native": "node scripts/setup-android.js"
+  },
+  "dependencies": {
+    "@capacitor/android": "^9.2.0",
+    "@capacitor/app": "^9.0.2",
+    "@capacitor/core": "^9.2.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^9.2.0"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}
