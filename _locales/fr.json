@@ -972,7 +972,7 @@
     "gestureHold": "Maintenir l'image, ou un bouton marqué d'un point, pour plus d'options",
     "nasTitle": "NAS",
     "nasAddress": "Adresse du NAS",
-    "nasAddressHint": "Nom ou adresse IP. Port WebDAV par défaut : 5005.",
+    "nasAddressHint": "Nom ou adresse IP. Port 5005 par défaut, sinon l'ajouter à la fin (ex. :5000).",
     "nasUsername": "Identifiant",
     "nasPassword": "Mot de passe",
     "nasPrivacy": "Chiffré et conservé uniquement sur cet appareil. Accès en lecture seule.",

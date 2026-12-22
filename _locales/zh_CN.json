@@ -972,7 +972,7 @@
     "gestureHold": "长按图片或带圆点的按钮可查看更多选项",
     "nasTitle": "NAS",
     "nasAddress": "NAS 地址",
-    "nasAddressHint": "名称或 IP 地址。除非另行指定，否则使用 WebDAV 端口 5005。",
+    "nasAddressHint": "名称或 IP 地址。默认端口为 5005，如不同请在末尾添加（例如 :5000）。",
     "nasUsername": "用户名",
     "nasPassword": "密码",
     "nasPrivacy": "仅加密保存在本设备上。只读访问。",

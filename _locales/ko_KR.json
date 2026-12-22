@@ -972,7 +972,7 @@
     "gestureHold": "이미지나 점이 표시된 버튼을 길게 누르면 더 많은 옵션이 표시됩니다",
     "nasTitle": "NAS",
     "nasAddress": "NAS 주소",
-    "nasAddressHint": "이름 또는 IP 주소. 다른 포트를 지정하지 않으면 WebDAV 포트 5005를 사용합니다.",
+    "nasAddressHint": "이름 또는 IP 주소. 기본 포트는 5005이며, 다른 경우 끝에 추가합니다(예: :5000).",
     "nasUsername": "사용자 이름",
     "nasPassword": "비밀번호",
     "nasPrivacy": "이 기기에만 암호화되어 저장됩니다. 읽기 전용.",

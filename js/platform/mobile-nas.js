@@ -158,7 +158,7 @@
       t("mobile.nasAddress", "NAS address"),
       "text",
       connection.url,
-      t("mobile.nasAddressHint", "Name or IP address. WebDAV port 5005 is used unless you add another one."),
+      t("mobile.nasAddressHint", "Name or IP address. Default port: 5005; otherwise add it at the end (e.g. :5000)."),
     );
     address.inputMode = "url";
     const remote = field(
