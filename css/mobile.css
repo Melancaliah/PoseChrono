@@ -956,6 +956,101 @@ html.pc-mobile #settings-screen.scrollingbared {
   padding-bottom: calc(86px + var(--mobile-safe-bottom));
 }
 
+/* Tablette : carte et historique centrés au-dessus du bouton. Les marges
+   automatiques retombent à 0 dès que le contenu dépasse (historique ouvert). */
+html.pc-mobile-tablet #settings-screen.scrollingbared {
+  display: flex;
+  flex-direction: column;
+}
+
+html.pc-mobile-tablet #settings-screen > * {
+  flex-shrink: 0;
+}
+
+html.pc-mobile-tablet #settings-screen > .screen {
+  margin-top: auto;
+}
+
+html.pc-mobile-tablet #settings-screen > #timeline-toggle-btn {
+  margin-bottom: auto;
+}
+
+/* Tablette en paysage : carte resserrée, pour que l'historique reste visible. */
+@media (min-width: 900px) and (max-height: 900px) {
+  html.pc-mobile-tablet body.frameless .screen:not(#drawing-screen) {
+    padding-top: calc(var(--titlebar-height) + 4px);
+  }
+
+  html.pc-mobile-tablet .settings-container {
+    max-width: 640px;
+    padding: 14px 24px 0;
+  }
+
+  html.pc-mobile-tablet .subtitle {
+    margin-bottom: 12px;
+  }
+
+  html.pc-mobile-tablet #timeline-toggle-btn {
+    margin-top: 8px;
+  }
+}
+
+/* Tablette en portrait : carte plus grande et plus aérée. */
+@media (min-width: 700px) and (min-height: 1000px) {
+  html.pc-mobile-tablet .settings-container {
+    max-width: 680px;
+    padding: 44px 40px 20px;
+  }
+
+  html.pc-mobile-tablet .settings-container h1 {
+    font-size: 2.9em;
+  }
+
+  html.pc-mobile-tablet .subtitle {
+    margin-bottom: 36px;
+    font-size: 17px;
+  }
+
+  html.pc-mobile-tablet .settings-container :is(
+    .desktop-sources-summary-btn,
+    .desktop-sources-add-btn,
+    .duration-btn,
+    .time-input-group,
+    .option-toggle-btn,
+    .mode-btn
+  ) {
+    min-height: 54px;
+    font-size: 15px;
+  }
+
+  html.pc-mobile-tablet .desktop-sources-summary-btn * {
+    font-size: 14px;
+  }
+
+  html.pc-mobile-tablet .settings-container > .titlebar-btn {
+    top: 18px;
+  }
+
+  html.pc-mobile-tablet #titlebar-sync-btn {
+    left: 18px;
+  }
+
+  html.pc-mobile-tablet #titlebar-settings-btn {
+    right: 18px;
+  }
+
+  html.pc-mobile-tablet #timeline-toggle-btn {
+    margin-top: 24px;
+    min-height: 52px;
+  }
+
+  html.pc-mobile-tablet #start-btn {
+    bottom: calc(var(--mobile-safe-bottom) + 24px);
+    width: min(calc(100vw - 32px), 680px);
+    min-height: 60px;
+  }
+}
+
 /* Même plan que le dégradé ci-dessous, pour que le bouton passe devant. */
 html.pc-mobile #settings-screen > .screen {
   z-index: auto;
